@@ -5,6 +5,7 @@ import {
   buildCrossoverProjection,
   calculateCrossoverPoint,
   calculateMonthlyContribution,
+  calculatePatrimonyDuration,
 } from "./crossoverPoint.js";
 
 const baseInputs = {
@@ -86,4 +87,29 @@ test("buildCrossoverProjection converges at retirement age", () => {
   assert.equal(Math.round(rows[0].crossoverAtAge), 146437);
   assert.equal(rows.at(-1).age, 60);
   assert.equal(Math.round(rows.at(-1).crossoverAtAge), 960000);
+});
+
+test("patrimony lasts forever when the return covers the withdrawal", () => {
+  const r = calculateCrossoverPoint(baseInputs);
+  assert.equal(r.duration.perpetual, true);
+  assert.equal(Math.round(r.duration.maxSustainableRate * 10000), 698);
+});
+
+test("withdrawal above the sustainable rate depletes the patrimony", () => {
+  // 8% de retirada com 7,5% de rendimento: fórmula fechada ≈ 28,4 anos.
+  const r = calculateCrossoverPoint({ ...baseInputs, withdrawalRate: 8 });
+  assert.equal(r.duration.perpetual, false);
+  assert.ok(r.duration.years > 28 && r.duration.years < 29);
+});
+
+test("calculatePatrimonyDuration with zero return is a simple division", () => {
+  const d = calculatePatrimonyDuration(960000, 48000, 0);
+  assert.equal(d.perpetual, false);
+  assert.equal(d.years, 20);
+});
+
+test("calculatePatrimonyDuration caps very long horizons", () => {
+  const d = calculatePatrimonyDuration(1000000, 65430, 0.07, 100);
+  assert.equal(d.perpetual, false);
+  assert.equal(d.exceedsMaxYears, true);
 });

@@ -5,6 +5,7 @@ import { notify } from "../core/toast";
 import { getApiErrorMessage } from "../core/apiError";
 import PieDonutChart from "../components/charts/PieDonutChart";
 import { describeArc } from "../utils/charts/pieMath";
+import { calculateMonthlyCostOfLiving } from "../utils/costOfLiving";
 
 const PIE_COLORS = [
   "#0ea5e9",
@@ -191,6 +192,15 @@ export default function ExpensesDashboards() {
     credit: invalidPeriod ? 0 : Number(summary.credit_total || 0),
   };
 
+  const monthlyCostOfLiving = invalidPeriod
+    ? null
+    : calculateMonthlyCostOfLiving({
+        debitTotal: paymentSplit.debit,
+        creditTotal: paymentSplit.credit,
+        fromDate: periodFilters.fromDate,
+        toDate: periodFilters.toDate,
+      });
+
   const pieSlices = useMemo(() => {
     if (pieTotalExpenses <= 0 || pieCategoriesSummary.length === 0) return [];
 
@@ -296,7 +306,7 @@ export default function ExpensesDashboards() {
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="themed-card themed-border border rounded-xl p-5">
           <h2 className="font-semibold mb-1">Total de Despesas</h2>
           <p className="text-2xl font-bold">{formatCurrency(totalExpenses)}</p>
@@ -310,6 +320,20 @@ export default function ExpensesDashboards() {
         <div className="themed-card themed-border border rounded-xl p-5">
           <h2 className="font-semibold mb-1">Qtd. Lançamentos</h2>
           <p className="text-2xl font-bold">{launchCount}</p>
+        </div>
+
+        <div className="themed-card themed-border border rounded-xl p-5">
+          <h2 className="font-semibold mb-1">Custo Médio de Vida</h2>
+          {monthlyCostOfLiving === null ? (
+            <p className="text-sm themed-muted">
+              Selecione as datas inicial e final
+            </p>
+          ) : (
+            <p className="text-2xl font-bold">
+              {formatCurrency(monthlyCostOfLiving)}
+              <span className="text-sm font-normal themed-muted"> /mês</span>
+            </p>
+          )}
         </div>
       </div>
 

@@ -42,6 +42,46 @@ export function calculateMonthlyContribution(
   return (remaining * monthlyRate) / (growth - 1);
 }
 
+/**
+ * Quanto tempo um patrimônio aguenta retiradas anuais fixas (em reais de
+ * hoje). Convenção conservadora: retira no início do ano e o que sobra rende
+ * `realReturn` até o ano seguinte.
+ *
+ * - `perpetual`: o rendimento cobre a retirada e o patrimônio nunca diminui.
+ * - `maxSustainableRate`: maior taxa de retirada que mantém o patrimônio
+ *   intacto, r / (1 + r).
+ */
+export function calculatePatrimonyDuration(
+  patrimony,
+  annualWithdrawal,
+  realReturn,
+  maxYears = 100,
+) {
+  const maxSustainableRate = realReturn > 0 ? realReturn / (1 + realReturn) : 0;
+  const base = { maxSustainableRate, exceedsMaxYears: false };
+
+  if (annualWithdrawal <= 0) {
+    return { ...base, perpetual: true, years: Infinity };
+  }
+  if (patrimony * realReturn >= annualWithdrawal * (1 + realReturn)) {
+    return { ...base, perpetual: true, years: Infinity };
+  }
+
+  let balance = patrimony;
+  for (let year = 0; year < maxYears; year += 1) {
+    if (balance < annualWithdrawal) {
+      return {
+        ...base,
+        perpetual: false,
+        years: year + balance / annualWithdrawal,
+      };
+    }
+    balance = (balance - annualWithdrawal) * (1 + realReturn);
+  }
+
+  return { ...base, perpetual: false, years: maxYears, exceedsMaxYears: true };
+}
+
 export function calculateCrossoverPoint(inputs) {
   const currentAge = toNumber(inputs.currentAge);
   const retirementAge = toNumber(inputs.retirementAge);
@@ -90,8 +130,15 @@ export function calculateCrossoverPoint(inputs) {
   // Quanto o patrimônio atual vira na aposentadoria sem novos aportes.
   const projectedWithoutContributions = currentInvested * growthFactor;
 
+  const duration = calculatePatrimonyDuration(
+    requiredPatrimony,
+    annualSpending,
+    realReturn,
+  );
+
   return {
     valid: true,
+    duration,
     errors: [],
     requiredMonthlyIncome,
     annualSpending,

@@ -82,6 +82,63 @@ function formatPercent(value) {
   });
 }
 
+function formatDuration(duration, retirementAge) {
+  if (duration.perpetual) {
+    return "Para sempre";
+  }
+  if (duration.exceedsMaxYears) {
+    return `Mais de ${duration.years} anos`;
+  }
+  const years = Math.floor(duration.years);
+  return `≈ ${years} anos (até os ${Number(retirementAge) + years})`;
+}
+
+function DurationNote({
+  duration,
+  withdrawalRate,
+  realReturn,
+  annualSpending,
+  requiredPatrimony,
+  retirementAge,
+}) {
+  const maxRate = formatPercent(duration.maxSustainableRate);
+  const rate = formatPercent(Number(withdrawalRate) / 100);
+  const yieldValue = formatCurrency(
+    (requiredPatrimony * Number(realReturn)) / 100,
+  );
+
+  if (annualSpending <= 0) {
+    return null;
+  }
+
+  if (duration.perpetual) {
+    return (
+      <div className="mt-2 rounded-lg p-3 text-sm bg-green-50 text-green-900">
+        Retirando {rate} ao ano ({formatCurrency(annualSpending)}), você tira
+        menos do que o patrimônio rende (~{yieldValue} no ano), então ele não
+        diminui. A taxa de retirada máxima para o patrimônio durar para sempre,
+        com {formatPercent(Number(realReturn) / 100)} de rentabilidade, é de{" "}
+        <strong>{maxRate}</strong>.
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2 rounded-lg p-3 text-sm bg-amber-50 text-amber-900">
+      Retirando {rate} ao ano ({formatCurrency(annualSpending)}), você tira mais
+      do que o patrimônio rende (~{yieldValue} no ano), e ele vai encolhendo
+      {duration.exceedsMaxYears
+        ? " devagar, durando mais de 100 anos."
+        : ` até acabar por volta dos ${
+            Number(retirementAge) + Math.floor(duration.years)
+          } anos.`}{" "}
+      Uma taxa maior pede um patrimônio menor, mas com mais risco de acabar.
+      Para durar para sempre, a taxa precisa ficar em até{" "}
+      <strong>{maxRate}</strong>.
+    </div>
+  );
+}
+
 function ResultRow({ label, value, highlight = false }) {
   return (
     <div
@@ -318,6 +375,19 @@ export default function CrossoverPoint() {
                 label="Ou: aporte mensal até a aposentadoria para chegar à meta"
                 value={formatCurrency(result.monthlyContribution)}
               />
+              <ResultRow
+                label="Quanto tempo o patrimônio aguenta na aposentadoria"
+                value={formatDuration(result.duration, inputs.retirementAge)}
+              />
+
+              <DurationNote
+                duration={result.duration}
+                withdrawalRate={inputs.withdrawalRate}
+                realReturn={inputs.realReturn}
+                annualSpending={result.annualSpending}
+                requiredPatrimony={result.requiredPatrimony}
+                retirementAge={inputs.retirementAge}
+              />
 
               <div
                 className={`mt-4 rounded-lg p-4 text-sm ${
@@ -375,9 +445,12 @@ export default function CrossoverPoint() {
       <section className="themed-card themed-border border rounded-xl p-5 mt-6 text-sm space-y-2">
         <h2 className="text-xl font-semibold mb-2">Como interpretar</h2>
         <p>
-          <strong>Taxa de retirada:</strong> quanto do patrimônio você retira
-          por ano na aposentadoria. Cerca de 5% a.a. é uma referência para o
-          cenário brasileiro (nos EUA, a famosa "regra dos 4%").
+          <strong>Taxa de retirada:</strong> que fatia do patrimônio o seu gasto
+          anual representa. Ela não muda quanto você gasta (isso é o gasto
+          mensal), e sim de quanto patrimônio você precisa: taxa maior pede um
+          patrimônio menor, mas com mais risco de ele acabar. Cerca de 5% a.a. é
+          uma referência para o cenário brasileiro (nos EUA, a famosa "regra dos
+          4%").
         </p>
         <p>
           <strong>Rentabilidade acima da inflação:</strong> o retorno real. Como

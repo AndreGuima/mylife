@@ -48,6 +48,19 @@ function getShortcutPeriod(shortcut) {
     };
   }
 
+  const lastMonthsCount = {
+    last3Months: 3,
+    last6Months: 6,
+    lastYear: 12,
+  }[shortcut];
+
+  if (lastMonthsCount) {
+    return {
+      fromDate: formatInputDate(new Date(year, month - lastMonthsCount + 1, 1)),
+      toDate: formatInputDate(new Date(year, month + 1, 0)),
+    };
+  }
+
   return {
     fromDate: formatInputDate(new Date(year, month - 1, 1)),
     toDate: formatInputDate(new Date(year, month, 0)),
@@ -256,6 +269,30 @@ export default function ExpensesDashboards() {
             onClick={() => setPeriodFilters(getShortcutPeriod("lastMonth"))}
           >
             Mês passado
+          </button>
+          <button
+            type="button"
+            className={getPeriodButtonClass("last3Months")}
+            aria-pressed={isShortcutActive("last3Months")}
+            onClick={() => setPeriodFilters(getShortcutPeriod("last3Months"))}
+          >
+            Últimos 3 meses
+          </button>
+          <button
+            type="button"
+            className={getPeriodButtonClass("last6Months")}
+            aria-pressed={isShortcutActive("last6Months")}
+            onClick={() => setPeriodFilters(getShortcutPeriod("last6Months"))}
+          >
+            Últimos 6 meses
+          </button>
+          <button
+            type="button"
+            className={getPeriodButtonClass("lastYear")}
+            aria-pressed={isShortcutActive("lastYear")}
+            onClick={() => setPeriodFilters(getShortcutPeriod("lastYear"))}
+          >
+            Último ano
           </button>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

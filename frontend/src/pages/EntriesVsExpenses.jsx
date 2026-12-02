@@ -4,6 +4,28 @@ import reportsService from "../services/reportsService";
 import { notify } from "../core/toast";
 import { getApiErrorMessage } from "../core/apiError";
 
+const PERIOD_BUTTON_BASE =
+  "themed-border border rounded px-3 py-2 text-sm hover:opacity-90 transition";
+const PERIOD_BUTTON_ACTIVE = "bg-blue-600 text-white border-blue-600";
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+function formatCurrency(value) {
+  return Number(value || 0).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
+
+function countDaysInclusive(fromDate, toDate) {
+  if (!fromDate || !toDate) return 0;
+  const [fy, fm, fd] = fromDate.split("-").map(Number);
+  const [ty, tm, td] = toDate.split("-").map(Number);
+  const diff = Math.round(
+    (Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / MS_PER_DAY,
+  );
+  return diff >= 0 ? diff + 1 : 0;
+}
+
 function toDateInputValue(date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
     .toISOString()
@@ -36,6 +58,9 @@ export default function EntriesVsExpenses() {
   const [toDate, setToDate] = useState(() => {
     return getShortcutPeriod("thisMonth").toDate;
   });
+  const [appliedPeriod, setAppliedPeriod] = useState(() =>
+    getShortcutPeriod("thisMonth"),
+  );
   const [loading, setLoading] = useState(false);
   const requestId = useRef(0);
 
@@ -50,6 +75,10 @@ export default function EntriesVsExpenses() {
       });
       if (currentRequestId === requestId.current) {
         setRows(Array.isArray(data) ? data : []);
+        setAppliedPeriod({
+          fromDate: period.fromDate,
+          toDate: period.toDate,
+        });
       }
     } catch (err) {
       if (currentRequestId === requestId.current) {
@@ -91,6 +120,28 @@ export default function EntriesVsExpenses() {
     );
   }, [rows]);
 
+  const periodDays = countDaysInclusive(
+    appliedPeriod.fromDate,
+    appliedPeriod.toDate,
+  );
+  const dailyAverages = {
+    incomings: periodDays > 0 ? totals.incomings / periodDays : 0,
+    outgoings: periodDays > 0 ? totals.outgoings / periodDays : 0,
+  };
+
+  const isShortcutActive = (shortcut) => {
+    const period = getShortcutPeriod(shortcut);
+    return (
+      appliedPeriod.fromDate === period.fromDate &&
+      appliedPeriod.toDate === period.toDate
+    );
+  };
+
+  const getPeriodButtonClass = (shortcut) =>
+    `${PERIOD_BUTTON_BASE} ${
+      isShortcutActive(shortcut) ? PERIOD_BUTTON_ACTIVE : ""
+    }`;
+
   return (
     <div className="p-6 max-w-5xl mx-auto">
       <div className="flex items-center justify-between mb-6">
@@ -114,7 +165,8 @@ export default function EntriesVsExpenses() {
           <button
             type="button"
             onClick={() => applyPeriod("thisMonth")}
-            className="themed-card themed-border border px-3 py-2 rounded hover:opacity-90 transition"
+            className={getPeriodButtonClass("thisMonth")}
+            aria-pressed={isShortcutActive("thisMonth")}
             disabled={loading}
           >
             Mês Atual
@@ -122,7 +174,8 @@ export default function EntriesVsExpenses() {
           <button
             type="button"
             onClick={() => applyPeriod("lastMonth")}
-            className="themed-card themed-border border px-3 py-2 rounded hover:opacity-90 transition"
+            className={getPeriodButtonClass("lastMonth")}
+            aria-pressed={isShortcutActive("lastMonth")}
             disabled={loading}
           >
             Mês Passado
@@ -150,6 +203,37 @@ export default function EntriesVsExpenses() {
             >
               {loading ? "Carregando..." : "Filtrar"}
             </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="themed-card themed-border border rounded-xl p-4 mb-4">
+        <div className="flex items-baseline justify-between mb-2">
+          <h2 className="text-lg font-semibold">Médias Diárias</h2>
+          <span className="themed-muted text-sm">
+            {periodDays} {periodDays === 1 ? "dia" : "dias"} no período
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <div className="themed-muted text-sm">Entradas / dia</div>
+            <div className="text-2xl font-bold">
+              {formatCurrency(dailyAverages.incomings)}
+            </div>
+          </div>
+          <div>
+            <div className="themed-muted text-sm">Saídas / dia</div>
+            <div className="text-2xl font-bold">
+              {formatCurrency(dailyAverages.outgoings)}
+            </div>
+          </div>
+          <div>
+            <div className="themed-muted text-sm">Diferença / dia</div>
+            <div className="text-2xl font-bold">
+              {formatCurrency(
+                dailyAverages.incomings - dailyAverages.outgoings,
+              )}
+            </div>
           </div>
         </div>
       </div>

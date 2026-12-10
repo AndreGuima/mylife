@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import {
   buildCrossoverProjection,
   calculateCrossoverPoint,
+  simulateContributionScenario,
 } from "../utils/crossoverPoint";
 
 const STORAGE_KEY = "mylife.crossoverPoint.inputs";
@@ -15,6 +16,7 @@ const DEFAULT_INPUTS = {
   withdrawalRate: 5,
   realReturn: 7.5,
   currentInvested: 60000,
+  plannedContribution: 0,
 };
 
 const FIELDS = [
@@ -55,6 +57,12 @@ const FIELDS = [
     prefix: "R$",
     step: 1000,
   },
+  {
+    key: "plannedContribution",
+    label: "Aporte mensal que pretende fazer (para simular a data)",
+    prefix: "R$",
+    step: 100,
+  },
 ];
 
 function loadInputs() {
@@ -91,6 +99,73 @@ function formatDuration(duration, retirementAge) {
   }
   const years = Math.floor(duration.years);
   return `≈ ${years} anos (até os ${Number(retirementAge) + years})`;
+}
+
+function formatMonths(totalMonths) {
+  const years = Math.floor(totalMonths / 12);
+  const months = totalMonths % 12;
+  const parts = [];
+  if (years > 0) parts.push(`${years} ${years === 1 ? "ano" : "anos"}`);
+  if (months > 0) parts.push(`${months} ${months === 1 ? "mês" : "meses"}`);
+  return parts.length > 0 ? parts.join(" e ") : "agora";
+}
+
+function formatMonthYear(monthsFromNow) {
+  const date = new Date();
+  date.setDate(1);
+  date.setMonth(date.getMonth() + monthsFromNow);
+  return date.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+}
+
+function ContributionScenario({ scenario, currentAge, retirementAge }) {
+  if (!scenario) {
+    return null;
+  }
+
+  const { contribution, crossoverMonth, reachedBeforeRetirement } = scenario;
+  const ageAt = (month) => Number(currentAge) + Math.floor(month / 12);
+  const aporte =
+    contribution > 0
+      ? `Aportando ${formatCurrency(contribution)} por mês`
+      : "Sem novos aportes";
+
+  if (crossoverMonth === null) {
+    return (
+      <div className="mt-2 rounded-lg p-3 text-sm bg-amber-50 text-amber-900">
+        {aporte}, você não chega ao patrimônio necessário em 100 anos. Aumente o
+        aporte ou revise os demais dados.
+      </div>
+    );
+  }
+
+  if (crossoverMonth === 0) {
+    return (
+      <div className="mt-2 rounded-lg p-3 text-sm bg-green-50 text-green-900">
+        Você já está no ponto de virada hoje — não precisa aportar mais nada.
+      </div>
+    );
+  }
+
+  if (reachedBeforeRetirement) {
+    return (
+      <div className="mt-2 rounded-lg p-3 text-sm bg-green-50 text-green-900">
+        {aporte}, você chega ao ponto de virada em{" "}
+        <strong>{formatMonthYear(crossoverMonth)}</strong> (daqui a{" "}
+        {formatMonths(crossoverMonth)}, aos {ageAt(crossoverMonth)} anos). A
+        partir daí pode parar de aportar: só os juros levam o patrimônio até o
+        necessário aos {retirementAge} anos.
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2 rounded-lg p-3 text-sm bg-amber-50 text-amber-900">
+      {aporte}, você não chega ao ponto de virada antes dos {retirementAge}{" "}
+      anos. Mantendo esse aporte, o patrimônio necessário só seria atingido em{" "}
+      <strong>{formatMonthYear(crossoverMonth)}</strong> (daqui a{" "}
+      {formatMonths(crossoverMonth)}, aos {ageAt(crossoverMonth)} anos).
+    </div>
+  );
 }
 
 function DurationNote({
@@ -154,7 +229,7 @@ function ResultRow({ label, value, highlight = false }) {
   );
 }
 
-function ProjectionChart({ rows }) {
+function ProjectionChart({ rows, showContributions }) {
   if (rows.length < 2) {
     return null;
   }
@@ -165,7 +240,13 @@ function ProjectionChart({ rows }) {
   const innerW = width - pad.left - pad.right;
   const innerH = height - pad.top - pad.bottom;
   const maxY = Math.max(
-    ...rows.map((r) => Math.max(r.invested, r.crossoverAtAge)),
+    ...rows.map((r) =>
+      Math.max(
+        r.invested,
+        r.crossoverAtAge,
+        showContributions ? r.withContributions : 0,
+      ),
+    ),
     1,
   );
   const x = (i) => pad.left + (i / (rows.length - 1)) * innerW;
@@ -232,6 +313,15 @@ function ProjectionChart({ rows }) {
         stroke="#2563eb"
         strokeWidth="2.5"
       />
+      {showContributions && (
+        <path
+          d={path("withContributions")}
+          fill="none"
+          stroke="#9333ea"
+          strokeWidth="2.5"
+          strokeDasharray="6 4"
+        />
+      )}
     </svg>
   );
 }
@@ -245,6 +335,11 @@ export default function CrossoverPoint() {
 
   const result = useMemo(() => calculateCrossoverPoint(inputs), [inputs]);
   const projection = useMemo(() => buildCrossoverProjection(inputs), [inputs]);
+  const scenario = useMemo(
+    () => simulateContributionScenario(inputs),
+    [inputs],
+  );
+  const hasContribution = Number(inputs.plannedContribution) > 0;
 
   const crossingAge = useMemo(() => {
     const row = projection.find((r) => r.invested >= r.crossoverAtAge);
@@ -376,6 +471,22 @@ export default function CrossoverPoint() {
                 value={formatCurrency(result.monthlyContribution)}
               />
               <ResultRow
+                highlight={scenario?.reachedBeforeRetirement}
+                label="Com o seu aporte, você chega ao ponto de virada em"
+                value={
+                  scenario?.crossoverMonth == null
+                    ? "Não chega"
+                    : scenario.crossoverMonth === 0
+                      ? "Já chegou"
+                      : formatMonthYear(scenario.crossoverMonth)
+                }
+              />
+              <ContributionScenario
+                scenario={scenario}
+                currentAge={inputs.currentAge}
+                retirementAge={inputs.retirementAge}
+              />
+              <ResultRow
                 label="Quanto tempo o patrimônio aguenta na aposentadoria"
                 value={formatDuration(result.duration, inputs.retirementAge)}
               />
@@ -426,9 +537,10 @@ export default function CrossoverPoint() {
           <p className="themed-muted text-sm mb-4">
             A linha verde mostra quanto você precisaria ter em cada idade para
             estar no ponto de virada; a azul, seu patrimônio atual crescendo sem
-            novos aportes. Quando a azul passa da verde, você virou o jogo.
+            novos aportes; a roxa tracejada, o patrimônio com o aporte que você
+            informou. Quando uma delas passa da verde, você virou o jogo.
           </p>
-          <div className="flex gap-6 text-sm mb-2">
+          <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm mb-2">
             <span className="flex items-center gap-2">
               <span className="inline-block w-4 h-1 rounded bg-green-600" />
               Ponto de virada na idade
@@ -437,8 +549,17 @@ export default function CrossoverPoint() {
               <span className="inline-block w-4 h-1 rounded bg-blue-600" />
               Patrimônio atual sem aportes
             </span>
+            {hasContribution && (
+              <span className="flex items-center gap-2">
+                <span className="inline-block w-4 h-1 rounded bg-purple-600" />
+                Com aporte de {formatCurrency(inputs.plannedContribution)}/mês
+              </span>
+            )}
           </div>
-          <ProjectionChart rows={projection} />
+          <ProjectionChart
+            rows={projection}
+            showContributions={hasContribution}
+          />
         </section>
       )}
 

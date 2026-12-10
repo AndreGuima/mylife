@@ -4,6 +4,8 @@ import bankAccountsService from "../services/bankAccountsService";
 import creditCardsService from "../services/creditCardsService";
 import expenseCategoriesService from "../services/expenseCategoriesService";
 import expensesService from "../services/expensesService";
+import recurringExpensesService from "../services/recurringExpensesService";
+import { sumActiveRecurringExpenses } from "../utils/costOfLiving";
 import { notify } from "../core/toast";
 import { getApiErrorMessage } from "../core/apiError";
 
@@ -96,6 +98,7 @@ export default function Expenses() {
   const [cards, setCards] = useState([]);
   const [categories, setCategories] = useState([]);
   const [expenses, setExpenses] = useState([]);
+  const [recurringMonthlyTotal, setRecurringMonthlyTotal] = useState(0);
 
   const [savingExpense, setSavingExpense] = useState(false);
   const [editingExpenseId, setEditingExpenseId] = useState(null);
@@ -149,6 +152,21 @@ export default function Expenses() {
     }
 
     loadData();
+  }, []);
+
+  useEffect(() => {
+    recurringExpensesService
+      .list()
+      .then((data) =>
+        setRecurringMonthlyTotal(
+          sumActiveRecurringExpenses(Array.isArray(data) ? data : []),
+        ),
+      )
+      .catch((err) =>
+        notify.error(
+          getApiErrorMessage(err, "Erro ao carregar despesas recorrentes"),
+        ),
+      );
   }, []);
 
   const monthTotal = useMemo(() => {
@@ -686,7 +704,20 @@ export default function Expenses() {
         Registre despesas e acompanhe sua execução mensal.
       </p>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+        <Link
+          to="/finances/expenses/recurring"
+          className="themed-card themed-border border rounded-xl p-5 hover:shadow-md transition block"
+        >
+          <h2 className="font-semibold mb-1">Despesa Recorrente</h2>
+          <p className="text-2xl font-bold">
+            {formatCurrency(recurringMonthlyTotal)}
+          </p>
+          <p className="themed-muted text-sm mt-1">
+            Contas fixas mensais (ex.: condomínio)
+          </p>
+        </Link>
+
         <div className="themed-card themed-border border rounded-xl p-5">
           <h2 className="font-semibold mb-1">Despesas do Mês</h2>
           <p className="text-2xl font-bold">{formatCurrency(monthTotal)}</p>

@@ -3,6 +3,7 @@ from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, status
 from models.expense import Expense
 from models.expense_category import ExpenseCategory
+from models.recurring_expense import RecurringExpense
 from models.user import User
 from schemas.expense_category import (
     ExpenseCategoryCreate,
@@ -135,6 +136,22 @@ def delete_category(
             detail=(
                 "Categoria em uso por despesas. "
                 "Atualize as despesas antes de remover."
+            ),
+        )
+    has_recurring = (
+        db.query(RecurringExpense.id)
+        .filter(
+            RecurringExpense.user_id == user.id,
+            RecurringExpense.expense_category_id == category_id,
+        )
+        .first()
+    )
+    if has_recurring:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Categoria em uso por despesas recorrentes. "
+                "Atualize as despesas recorrentes antes de remover."
             ),
         )
     db.delete(category)

@@ -42,6 +42,7 @@ import BankAccountTransfers from "./pages/BankAccountTransfers.jsx";
 import Expenses from "./pages/Expenses.jsx";
 import ExpenseCategories from "./pages/ExpenseCategories.jsx";
 import ExpensesDashboards from "./pages/ExpensesDashboards.jsx";
+import RecurringExpenses from "./pages/RecurringExpenses.jsx";
 import CreditCardSettings from "./pages/CreditCardSettings.jsx";
 import PayCreditCardInvoice from "./pages/PayCreditCardInvoice.jsx";
 import Investments from "./pages/Investments.jsx";
@@ -131,6 +132,10 @@ ReactDOM.createRoot(document.getElementById("root")).render(
               <Route
                 path="/finances/expenses/categories"
                 element={<ExpenseCategories />}
+              />
+              <Route
+                path="/finances/expenses/recurring"
+                element={<RecurringExpenses />}
               />
               <Route
                 path="/finances/entries-vs-expenses"

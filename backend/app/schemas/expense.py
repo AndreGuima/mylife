@@ -90,6 +90,7 @@ class ExpenseRead(BaseModel):
     credit_card_id: int | None = None
     credit_card_name: str | None = None
     invoice_payment_expense_id: int | None = None
+    recurring_expense_id: int | None = None
     launch_date: date
     invoice_paid_at: datetime | None = None
     created_at: datetime | None = None

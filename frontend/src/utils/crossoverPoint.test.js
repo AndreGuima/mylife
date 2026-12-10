@@ -6,6 +6,7 @@ import {
   calculateCrossoverPoint,
   calculateMonthlyContribution,
   calculatePatrimonyDuration,
+  simulateContributionScenario,
 } from "./crossoverPoint.js";
 
 const baseInputs = {
@@ -112,4 +113,63 @@ test("calculatePatrimonyDuration caps very long horizons", () => {
   const d = calculatePatrimonyDuration(1000000, 65430, 0.07, 100);
   assert.equal(d.perpetual, false);
   assert.equal(d.exceedsMaxYears, true);
+});
+
+const screenInputs = {
+  currentAge: 40,
+  retirementAge: 50,
+  monthlySpending: 6000,
+  otherMonthlyIncome: 0,
+  withdrawalRate: 4.5,
+  realReturn: 6.5,
+  currentInvested: 580000,
+};
+
+test("contributing the suggested amount reaches the crossover at retirement", () => {
+  const r = simulateContributionScenario({
+    ...screenInputs,
+    plannedContribution: 3067,
+  });
+
+  assert.equal(r.crossoverMonth, 120);
+  assert.equal(r.reachedBeforeRetirement, true);
+});
+
+test("a bigger contribution reaches the crossover earlier", () => {
+  const r = simulateContributionScenario({
+    ...screenInputs,
+    plannedContribution: 6000,
+  });
+
+  assert.ok(r.crossoverMonth > 0 && r.crossoverMonth < 120);
+  assert.equal(r.reachedBeforeRetirement, true);
+});
+
+test("a smaller contribution only reaches the goal after retirement age", () => {
+  const r = simulateContributionScenario({
+    ...screenInputs,
+    plannedContribution: 1000,
+  });
+
+  assert.ok(r.crossoverMonth > 120);
+  assert.equal(r.reachedBeforeRetirement, false);
+});
+
+test("already past the crossover point means month zero", () => {
+  const r = simulateContributionScenario({
+    ...screenInputs,
+    currentInvested: 900000,
+  });
+
+  assert.equal(r.crossoverMonth, 0);
+});
+
+test("projection includes the balance with contributions", () => {
+  const rows = buildCrossoverProjection({
+    ...screenInputs,
+    plannedContribution: 3067,
+  });
+  const last = rows[rows.length - 1];
+
+  assert.ok(Math.abs(last.withContributions - 1600000) < 100);
 });

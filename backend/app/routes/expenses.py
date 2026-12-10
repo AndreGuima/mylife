@@ -47,6 +47,7 @@ def _to_response(expense: Expense) -> ExpenseRead:
         credit_card_id=expense.credit_card_id,
         credit_card_name=expense.credit_card.name if expense.credit_card else None,
         invoice_payment_expense_id=expense.invoice_payment_expense_id,
+        recurring_expense_id=expense.recurring_expense_id,
         launch_date=expense.launch_date,
         invoice_paid_at=expense.invoice_paid_at,
         created_at=expense.created_at,

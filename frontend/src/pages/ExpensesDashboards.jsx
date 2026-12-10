@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import expensesService from "../services/expensesService";
+import recurringExpensesService from "../services/recurringExpensesService";
 import { notify } from "../core/toast";
 import { getApiErrorMessage } from "../core/apiError";
 import PieDonutChart from "../components/charts/PieDonutChart";
 import { describeArc } from "../utils/charts/pieMath";
-import { calculateMonthlyCostOfLiving } from "../utils/costOfLiving";
+import {
+  calculateMonthlyCostOfLiving,
+  calculateRecurringMonthlyCost,
+  sumActiveRecurringExpenses,
+} from "../utils/costOfLiving";
 
 const PIE_COLORS = [
   "#0ea5e9",
@@ -83,6 +88,7 @@ export default function ExpensesDashboards() {
   const [hoveredCategory, setHoveredCategory] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [categoryExpenses, setCategoryExpenses] = useState([]);
+  const [recurringExpenses, setRecurringExpenses] = useState([]);
 
   const invalidPeriod =
     periodFilters.fromDate &&
@@ -100,6 +106,17 @@ export default function ExpensesDashboards() {
     `${PERIOD_BUTTON_BASE} ${
       isShortcutActive(shortcut) ? PERIOD_BUTTON_ACTIVE : ""
     }`;
+
+  useEffect(() => {
+    recurringExpensesService
+      .list()
+      .then((data) => setRecurringExpenses(Array.isArray(data) ? data : []))
+      .catch((err) =>
+        notify.error(
+          getApiErrorMessage(err, "Erro ao carregar despesas recorrentes"),
+        ),
+      );
+  }, []);
 
   useEffect(() => {
     if (invalidPeriod) return;
@@ -205,6 +222,15 @@ export default function ExpensesDashboards() {
     credit: invalidPeriod ? 0 : Number(summary.credit_total || 0),
   };
 
+  const recurringMonthlyTotal = sumActiveRecurringExpenses(recurringExpenses);
+  const recurringMonthlyInPeriod = invalidPeriod
+    ? null
+    : calculateRecurringMonthlyCost({
+        recurringExpenses,
+        fromDate: periodFilters.fromDate,
+        toDate: periodFilters.toDate,
+      });
+
   const monthlyCostOfLiving = invalidPeriod
     ? null
     : calculateMonthlyCostOfLiving({
@@ -212,6 +238,7 @@ export default function ExpensesDashboards() {
         creditTotal: paymentSplit.credit,
         fromDate: periodFilters.fromDate,
         toDate: periodFilters.toDate,
+        recurringMonthly: recurringMonthlyInPeriod || 0,
       });
 
   const pieSlices = useMemo(() => {
@@ -371,10 +398,30 @@ export default function ExpensesDashboards() {
               <span className="text-sm font-normal themed-muted"> /mês</span>
             </p>
           )}
+          {monthlyCostOfLiving !== null && recurringMonthlyInPeriod > 0 ? (
+            <p className="text-xs themed-muted mt-1">
+              Inclui {formatCurrency(recurringMonthlyInPeriod)} de despesas
+              recorrentes
+            </p>
+          ) : null}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
+        <Link
+          to="/finances/expenses/recurring"
+          className="themed-card themed-border border rounded-xl p-5 hover:shadow-md transition block"
+        >
+          <h2 className="font-semibold mb-1">Despesas Recorrentes</h2>
+          <p className="text-2xl font-bold">
+            {formatCurrency(recurringMonthlyTotal)}
+            <span className="text-sm font-normal themed-muted"> /mês</span>
+          </p>
+          <p className="themed-muted text-sm mt-1">
+            Contas fixas ativas, somadas ao custo de vida
+          </p>
+        </Link>
+
         <div className="themed-card themed-border border rounded-xl p-5">
           <h2 className="font-semibold mb-1">Total em Debito</h2>
           <p className="text-2xl font-bold">

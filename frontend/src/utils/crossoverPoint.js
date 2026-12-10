@@ -154,6 +154,60 @@ export function calculateCrossoverPoint(inputs) {
 }
 
 /**
+ * Simula aportes mensais fixos (fim de mês) e descobre em que mês o
+ * patrimônio alcança o ponto de virada.
+ *
+ * Até a aposentadoria, o alvo de cada mês é o patrimônio necessário trazido
+ * a valor presente pelos meses que faltam (a partir dali dá para parar de
+ * aportar). Depois da idade de aposentadoria, o alvo passa a ser o próprio
+ * patrimônio necessário, ou seja, a data em que daria para se aposentar.
+ */
+export function simulateContributionScenario(inputs, maxYears = 100) {
+  const result = calculateCrossoverPoint(inputs);
+  if (!result.valid) {
+    return null;
+  }
+
+  const contribution = Math.max(toNumber(inputs.plannedContribution), 0);
+  const realReturn = toNumber(inputs.realReturn) / 100;
+  const monthlyRate = Math.pow(1 + realReturn, 1 / 12) - 1;
+  const retirementMonths = result.yearsToRetirement * 12;
+  const maxMonths = Math.max(maxYears * 12, retirementMonths);
+
+  let balance = toNumber(inputs.currentInvested);
+  let crossoverMonth = null;
+  let balanceAtRetirement = null;
+
+  for (let month = 0; month <= maxMonths; month += 1) {
+    if (month > 0) {
+      balance = balance * (1 + monthlyRate) + contribution;
+    }
+    if (month === retirementMonths) {
+      balanceAtRetirement = balance;
+    }
+    if (crossoverMonth === null) {
+      const monthsLeft = Math.max(retirementMonths - month, 0);
+      const target =
+        result.requiredPatrimony / Math.pow(1 + monthlyRate, monthsLeft);
+      if (balance >= target) {
+        crossoverMonth = month;
+      }
+    }
+    if (crossoverMonth !== null && balanceAtRetirement !== null) {
+      break;
+    }
+  }
+
+  return {
+    contribution,
+    crossoverMonth,
+    reachedBeforeRetirement:
+      crossoverMonth !== null && crossoverMonth <= retirementMonths,
+    balanceAtRetirement,
+  };
+}
+
+/**
  * Projeção ano a ano do patrimônio atual sem aportes versus a curva do
  * ponto de virada (quanto seria preciso ter em cada idade).
  */
@@ -166,13 +220,22 @@ export function buildCrossoverProjection(inputs) {
   const currentAge = toNumber(inputs.currentAge);
   const realReturn = toNumber(inputs.realReturn) / 100;
   const currentInvested = toNumber(inputs.currentInvested);
+  const contribution = Math.max(toNumber(inputs.plannedContribution), 0);
+  const monthlyRate = Math.pow(1 + realReturn, 1 / 12) - 1;
   const rows = [];
 
   for (let year = 0; year <= result.yearsToRetirement; year += 1) {
     const yearsLeft = result.yearsToRetirement - year;
+    const months = year * 12;
+    const growth = Math.pow(1 + monthlyRate, months);
+    const contributed =
+      monthlyRate === 0
+        ? contribution * months
+        : (contribution * (growth - 1)) / monthlyRate;
     rows.push({
       age: currentAge + year,
       invested: currentInvested * Math.pow(1 + realReturn, year),
+      withContributions: currentInvested * growth + contributed,
       crossoverAtAge:
         result.requiredPatrimony / Math.pow(1 + realReturn, yearsLeft),
     });

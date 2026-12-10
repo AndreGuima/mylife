@@ -36,6 +36,12 @@ class Expense(Base):
     invoice_payment_expense_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("expenses.id", ondelete="SET NULL"), nullable=True
     )
+    recurring_expense_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("recurring_expenses.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     launch_date: Mapped[date] = mapped_column(Date, nullable=False)
     invoice_paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime | None] = mapped_column(

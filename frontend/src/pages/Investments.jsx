@@ -197,11 +197,6 @@ export default function Investments() {
     [normalizedInvestments],
   );
 
-  const profitability = useMemo(() => {
-    if (totalInvested <= 0) return 0;
-    return ((totalCurrent - totalInvested) / totalInvested) * 100;
-  }, [totalCurrent, totalInvested]);
-
   const filteredInvestments = useMemo(() => {
     const normalizedQuery = filters.query.trim().toLowerCase();
 
@@ -455,7 +450,6 @@ export default function Investments() {
       <InvestmentSummary
         totalInvested={totalInvested}
         totalCurrent={totalCurrent}
-        profitability={profitability}
         formatCurrency={formatCurrency}
       />
 

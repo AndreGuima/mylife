@@ -48,6 +48,7 @@ import PayCreditCardInvoice from "./pages/PayCreditCardInvoice.jsx";
 import Investments from "./pages/Investments.jsx";
 import InvestmentsDashboards from "./pages/InvestmentsDashboards.jsx";
 import InvestmentIncomes from "./pages/InvestmentIncomes.jsx";
+import InvestmentContributions from "./pages/InvestmentContributions.jsx";
 import InvestmentIncomesDashboards from "./pages/InvestmentIncomesDashboards.jsx";
 import PatrimonyDashboards from "./pages/PatrimonyDashboards.jsx";
 import Notes from "./pages/Notes.jsx";
@@ -157,6 +158,10 @@ ReactDOM.createRoot(document.getElementById("root")).render(
               <Route
                 path="/finances/investments/incomes"
                 element={<InvestmentIncomes />}
+              />
+              <Route
+                path="/finances/investments/contributions"
+                element={<InvestmentContributions />}
               />
               <Route
                 path="/finances/investments/incomes/dashboards"

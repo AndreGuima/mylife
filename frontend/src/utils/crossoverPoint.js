@@ -90,6 +90,7 @@ export function calculateCrossoverPoint(inputs) {
   const withdrawalRate = toNumber(inputs.withdrawalRate) / 100;
   const realReturn = toNumber(inputs.realReturn) / 100;
   const currentInvested = toNumber(inputs.currentInvested);
+  const withdrawalTax = toNumber(inputs.withdrawalTax) / 100;
 
   const errors = [];
   if (withdrawalRate <= 0) {
@@ -101,6 +102,9 @@ export function calculateCrossoverPoint(inputs) {
   if (retirementAge < currentAge) {
     errors.push("A idade de aposentadoria é menor que a idade atual.");
   }
+  if (withdrawalTax < 0 || withdrawalTax >= 1) {
+    errors.push("O imposto na retirada precisa estar entre 0% e 100%.");
+  }
 
   if (errors.length > 0) {
     return { valid: false, errors };
@@ -111,7 +115,10 @@ export function calculateCrossoverPoint(inputs) {
     0,
   );
   const annualSpending = requiredMonthlyIncome * 12;
-  const requiredPatrimony = annualSpending / withdrawalRate;
+  // O IR é pago na venda: para sobrar o gasto líquido, é preciso retirar mais.
+  const grossAnnualWithdrawal = annualSpending / (1 - withdrawalTax);
+  const annualTax = grossAnnualWithdrawal - annualSpending;
+  const requiredPatrimony = grossAnnualWithdrawal / withdrawalRate;
   const yearsToRetirement = Math.max(retirementAge - currentAge, 0);
   const growthFactor = Math.pow(1 + realReturn, yearsToRetirement);
   const crossoverPoint = requiredPatrimony / growthFactor;
@@ -132,7 +139,7 @@ export function calculateCrossoverPoint(inputs) {
 
   const duration = calculatePatrimonyDuration(
     requiredPatrimony,
-    annualSpending,
+    grossAnnualWithdrawal,
     realReturn,
   );
 
@@ -142,6 +149,8 @@ export function calculateCrossoverPoint(inputs) {
     errors: [],
     requiredMonthlyIncome,
     annualSpending,
+    grossAnnualWithdrawal,
+    annualTax,
     requiredPatrimony,
     yearsToRetirement,
     crossoverPoint,

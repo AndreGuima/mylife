@@ -5,6 +5,8 @@ import {
   calculateCrossoverPoint,
   simulateContributionScenario,
 } from "../utils/crossoverPoint";
+import investmentContributionsService from "../services/investmentContributionsService";
+import { contributionTotalsForMonth } from "../utils/investmentContributions";
 
 const STORAGE_KEY = "mylife.crossoverPoint.inputs";
 
@@ -14,9 +16,9 @@ const DEFAULT_INPUTS = {
   monthlySpending: 4000,
   otherMonthlyIncome: 0,
   withdrawalRate: 5,
+  withdrawalTax: 5,
   realReturn: 7.5,
   currentInvested: 60000,
-  plannedContribution: 0,
 };
 
 const FIELDS = [
@@ -46,6 +48,12 @@ const FIELDS = [
     step: 0.1,
   },
   {
+    key: "withdrawalTax",
+    label: "Imposto efetivo na retirada (IR na venda dos ativos)",
+    suffix: "%",
+    step: 0.5,
+  },
+  {
     key: "realReturn",
     label: "Rentabilidade acima da inflação (ao ano)",
     suffix: "%",
@@ -57,18 +65,16 @@ const FIELDS = [
     prefix: "R$",
     step: 1000,
   },
-  {
-    key: "plannedContribution",
-    label: "Aporte mensal que pretende fazer (para simular a data)",
-    prefix: "R$",
-    step: 100,
-  },
 ];
 
 function loadInputs() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-    return saved ? { ...DEFAULT_INPUTS, ...saved } : DEFAULT_INPUTS;
+    if (!saved) return DEFAULT_INPUTS;
+    // O aporte agora vem do Calendário de Aportes, não é mais digitado.
+    // eslint-disable-next-line no-unused-vars
+    const { plannedContribution, ...rest } = saved;
+    return { ...DEFAULT_INPUTS, ...rest };
   } catch {
     return DEFAULT_INPUTS;
   }
@@ -108,6 +114,11 @@ function formatMonths(totalMonths) {
   if (years > 0) parts.push(`${years} ${years === 1 ? "ano" : "anos"}`);
   if (months > 0) parts.push(`${months} ${months === 1 ? "mês" : "meses"}`);
   return parts.length > 0 ? parts.join(" e ") : "agora";
+}
+
+function currentMonthKey() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
 function formatMonthYear(monthsFromNow) {
@@ -172,7 +183,7 @@ function DurationNote({
   duration,
   withdrawalRate,
   realReturn,
-  annualSpending,
+  annualWithdrawal,
   requiredPatrimony,
   retirementAge,
 }) {
@@ -182,14 +193,14 @@ function DurationNote({
     (requiredPatrimony * Number(realReturn)) / 100,
   );
 
-  if (annualSpending <= 0) {
+  if (annualWithdrawal <= 0) {
     return null;
   }
 
   if (duration.perpetual) {
     return (
       <div className="mt-2 rounded-lg p-3 text-sm bg-green-50 text-green-900">
-        Retirando {rate} ao ano ({formatCurrency(annualSpending)}), você tira
+        Retirando {rate} ao ano ({formatCurrency(annualWithdrawal)}), você tira
         menos do que o patrimônio rende (~{yieldValue} no ano), então ele não
         diminui. A taxa de retirada máxima para o patrimônio durar para sempre,
         com {formatPercent(Number(realReturn) / 100)} de rentabilidade, é de{" "}
@@ -200,8 +211,9 @@ function DurationNote({
 
   return (
     <div className="mt-2 rounded-lg p-3 text-sm bg-amber-50 text-amber-900">
-      Retirando {rate} ao ano ({formatCurrency(annualSpending)}), você tira mais
-      do que o patrimônio rende (~{yieldValue} no ano), e ele vai encolhendo
+      Retirando {rate} ao ano ({formatCurrency(annualWithdrawal)}), você tira
+      mais do que o patrimônio rende (~{yieldValue} no ano), e ele vai
+      encolhendo
       {duration.exceedsMaxYears
         ? " devagar, durando mais de 100 anos."
         : ` até acabar por volta dos ${
@@ -328,18 +340,49 @@ function ProjectionChart({ rows, showContributions }) {
 
 export default function CrossoverPoint() {
   const [inputs, setInputs] = useState(loadInputs);
+  const [calendar, setCalendar] = useState({ status: "loading", items: [] });
+  const monthKey = currentMonthKey();
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(inputs));
   }, [inputs]);
 
-  const result = useMemo(() => calculateCrossoverPoint(inputs), [inputs]);
-  const projection = useMemo(() => buildCrossoverProjection(inputs), [inputs]);
-  const scenario = useMemo(
-    () => simulateContributionScenario(inputs),
-    [inputs],
+  useEffect(() => {
+    investmentContributionsService
+      .list()
+      .then((data) =>
+        setCalendar({
+          status: "ready",
+          items: Array.isArray(data) ? data : [],
+        }),
+      )
+      .catch(() => setCalendar({ status: "error", items: [] }));
+  }, []);
+
+  const monthTotals = useMemo(
+    () => contributionTotalsForMonth(calendar.items, monthKey),
+    [calendar.items, monthKey],
   );
-  const hasContribution = Number(inputs.plannedContribution) > 0;
+  const monthContribution = monthTotals.newMoney;
+  const calcInputs = useMemo(
+    () => ({ ...inputs, plannedContribution: monthContribution }),
+    [inputs, monthContribution],
+  );
+
+  const result = useMemo(
+    () => calculateCrossoverPoint(calcInputs),
+    [calcInputs],
+  );
+  const projection = useMemo(
+    () => buildCrossoverProjection(calcInputs),
+    [calcInputs],
+  );
+  const scenario = useMemo(
+    () => simulateContributionScenario(calcInputs),
+    [calcInputs],
+  );
+  const hasContribution = monthContribution > 0;
+  const monthLabel = formatMonthYear(0);
 
   const crossingAge = useMemo(() => {
     const row = projection.find((r) => r.invested >= r.crossoverAtAge);
@@ -374,47 +417,75 @@ export default function CrossoverPoint() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="themed-card themed-border border rounded-xl p-5 space-y-4 h-fit">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-semibold">Seus dados</h2>
-            <button
-              type="button"
-              onClick={() => setInputs(DEFAULT_INPUTS)}
-              className="text-sm text-blue-500 hover:underline"
-            >
-              Restaurar exemplo
-            </button>
-          </div>
-
-          {FIELDS.map((field) => (
-            <div key={field.key}>
-              <label
-                htmlFor={field.key}
-                className="block text-sm font-medium mb-1"
+        <div className="space-y-4 h-fit">
+          <section className="themed-card themed-border border rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-semibold">Seus dados</h2>
+              <button
+                type="button"
+                onClick={() => setInputs(DEFAULT_INPUTS)}
+                className="text-sm text-blue-500 hover:underline"
               >
-                {field.label}
-              </label>
-              <div className="flex items-center gap-2">
-                {field.prefix && (
-                  <span className="themed-muted text-sm">{field.prefix}</span>
-                )}
-                <input
-                  id={field.key}
-                  type="number"
-                  step={field.step}
-                  value={inputs[field.key]}
-                  onChange={(e) => handleChange(field.key, e.target.value)}
-                  className="w-full border themed-border rounded px-3 py-2"
-                />
-                {field.suffix && (
-                  <span className="themed-muted text-sm whitespace-nowrap">
-                    {field.suffix}
-                  </span>
-                )}
-              </div>
+                Restaurar exemplo
+              </button>
             </div>
-          ))}
-        </section>
+
+            {FIELDS.map((field) => (
+              <div key={field.key}>
+                <label
+                  htmlFor={field.key}
+                  className="block text-sm font-medium mb-1"
+                >
+                  {field.label}
+                </label>
+                <div className="flex items-center gap-2">
+                  {field.prefix && (
+                    <span className="themed-muted text-sm">{field.prefix}</span>
+                  )}
+                  <input
+                    id={field.key}
+                    type="number"
+                    step={field.step}
+                    value={inputs[field.key]}
+                    onChange={(e) => handleChange(field.key, e.target.value)}
+                    className="w-full border themed-border rounded px-3 py-2"
+                  />
+                  {field.suffix && (
+                    <span className="themed-muted text-sm whitespace-nowrap">
+                      {field.suffix}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </section>
+
+          <Link
+            to="/finances/investments/contributions"
+            className="themed-card themed-border border rounded-xl p-5 flex items-center justify-between gap-3 hover:opacity-90 transition"
+          >
+            <span>
+              <span className="block font-semibold">
+                Aporte do mês (Calendário de Aportes)
+              </span>
+              <span className="block text-sm themed-muted">
+                {calendar.status === "loading"
+                  ? "Carregando a agenda..."
+                  : calendar.status === "error"
+                    ? "Não foi possível carregar a agenda de aportes."
+                    : hasContribution
+                      ? `${formatCurrency(monthContribution)} de dinheiro novo agendados para ${monthLabel}, usados para simular a data.`
+                      : `Nenhum aporte de dinheiro novo agendado para ${monthLabel}. Agende no calendário para simular a data.`}
+                {calendar.status === "ready" &&
+                  monthTotals.reallocation > 0 &&
+                  ` Remanejamentos (${formatCurrency(monthTotals.reallocation)}) ficam de fora: esse dinheiro já está no seu patrimônio.`}
+              </span>
+            </span>
+            <span className="themed-link font-medium whitespace-nowrap">
+              Abrir →
+            </span>
+          </Link>
+        </div>
 
         <section className="themed-card themed-border border rounded-xl p-5 h-fit">
           <h2 className="text-xl font-semibold mb-4">Resultado</h2>
@@ -435,8 +506,20 @@ export default function CrossoverPoint() {
                 label="Gasto por ano (renda mensal × 12)"
                 value={formatCurrency(result.annualSpending)}
               />
+              {result.annualTax > 0 && (
+                <ResultRow
+                  label={`Retirada bruta por ano (com ${formatPercent(
+                    Number(inputs.withdrawalTax) / 100,
+                  )} de IR: +${formatCurrency(result.annualTax)})`}
+                  value={formatCurrency(result.grossAnnualWithdrawal)}
+                />
+              )}
               <ResultRow
-                label="Patrimônio necessário (gasto anual ÷ taxa de retirada)"
+                label={
+                  result.annualTax > 0
+                    ? "Patrimônio necessário (retirada bruta ÷ taxa de retirada)"
+                    : "Patrimônio necessário (gasto anual ÷ taxa de retirada)"
+                }
                 value={formatCurrency(result.requiredPatrimony)}
               />
               <ResultRow
@@ -470,22 +553,26 @@ export default function CrossoverPoint() {
                 label="Ou: aporte mensal até a aposentadoria para chegar à meta"
                 value={formatCurrency(result.monthlyContribution)}
               />
-              <ResultRow
-                highlight={scenario?.reachedBeforeRetirement}
-                label="Com o seu aporte, você chega ao ponto de virada em"
-                value={
-                  scenario?.crossoverMonth == null
-                    ? "Não chega"
-                    : scenario.crossoverMonth === 0
-                      ? "Já chegou"
-                      : formatMonthYear(scenario.crossoverMonth)
-                }
-              />
-              <ContributionScenario
-                scenario={scenario}
-                currentAge={inputs.currentAge}
-                retirementAge={inputs.retirementAge}
-              />
+              {hasContribution && (
+                <>
+                  <ResultRow
+                    highlight={scenario?.reachedBeforeRetirement}
+                    label="Com o aporte do mês, você chega ao ponto de virada em"
+                    value={
+                      scenario?.crossoverMonth == null
+                        ? "Não chega"
+                        : scenario.crossoverMonth === 0
+                          ? "Já chegou"
+                          : formatMonthYear(scenario.crossoverMonth)
+                    }
+                  />
+                  <ContributionScenario
+                    scenario={scenario}
+                    currentAge={inputs.currentAge}
+                    retirementAge={inputs.retirementAge}
+                  />
+                </>
+              )}
               <ResultRow
                 label="Quanto tempo o patrimônio aguenta na aposentadoria"
                 value={formatDuration(result.duration, inputs.retirementAge)}
@@ -495,7 +582,7 @@ export default function CrossoverPoint() {
                 duration={result.duration}
                 withdrawalRate={inputs.withdrawalRate}
                 realReturn={inputs.realReturn}
-                annualSpending={result.annualSpending}
+                annualWithdrawal={result.grossAnnualWithdrawal}
                 requiredPatrimony={result.requiredPatrimony}
                 retirementAge={inputs.retirementAge}
               />
@@ -537,8 +624,9 @@ export default function CrossoverPoint() {
           <p className="themed-muted text-sm mb-4">
             A linha verde mostra quanto você precisaria ter em cada idade para
             estar no ponto de virada; a azul, seu patrimônio atual crescendo sem
-            novos aportes; a roxa tracejada, o patrimônio com o aporte que você
-            informou. Quando uma delas passa da verde, você virou o jogo.
+            novos aportes; a roxa tracejada, o patrimônio com o aporte do mês
+            agendado no Calendário de Aportes. Quando uma delas passa da verde,
+            você virou o jogo.
           </p>
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm mb-2">
             <span className="flex items-center gap-2">
@@ -552,7 +640,7 @@ export default function CrossoverPoint() {
             {hasContribution && (
               <span className="flex items-center gap-2">
                 <span className="inline-block w-4 h-1 rounded bg-purple-600" />
-                Com aporte de {formatCurrency(inputs.plannedContribution)}/mês
+                Com aporte de {formatCurrency(monthContribution)}/mês
               </span>
             )}
           </div>
@@ -572,6 +660,14 @@ export default function CrossoverPoint() {
           patrimônio menor, mas com mais risco de ele acabar. Cerca de 5% a.a. é
           uma referência para o cenário brasileiro (nos EUA, a famosa "regra dos
           4%").
+        </p>
+        <p>
+          <strong>Imposto na retirada:</strong> ao vender ativos para se
+          sustentar, parte do valor vai para o IR (sobre o ganho). Como nem tudo
+          que você vende é lucro, o imposto efetivo sobre a retirada costuma
+          ficar bem abaixo da alíquota — algo como 5%. Para sobrar o gasto
+          desejado, é preciso retirar mais, e isso aumenta o patrimônio
+          necessário.
         </p>
         <p>
           <strong>Rentabilidade acima da inflação:</strong> o retorno real. Como

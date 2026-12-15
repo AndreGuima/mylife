@@ -14,6 +14,7 @@ class DreamFinancialProgress:
     target_amount: Decimal | None
     remaining_amount: Decimal | None
     progress_percent: Decimal
+    linked_account_count: int = 0
 
 
 def _compute_progress_percent(
@@ -58,13 +59,16 @@ def get_dream_financial_progress(
     user_id: int,
     dream: Dream,
 ) -> DreamFinancialProgress:
-    total_amount = (
-        db.query(func.coalesce(func.sum(BankAccount.total_value), 0))
+    total_amount, linked_account_count = (
+        db.query(
+            func.coalesce(func.sum(BankAccount.total_value), 0),
+            func.count(BankAccount.id),
+        )
         .filter(
             BankAccount.user_id == user_id,
             BankAccount.objective_dream_id == dream.id,
         )
-        .scalar()
+        .one()
     )
 
     total = Decimal(total_amount or 0)
@@ -82,14 +86,23 @@ def get_dream_financial_progress(
         target_amount=target,
         remaining_amount=remaining,
         progress_percent=_compute_progress_percent(total, target),
+        linked_account_count=int(linked_account_count or 0),
     )
 
 
 def sync_dream_milestone_financial_progress(
     db: Session,
     user_id: int,
-    dream_id: int,
+    dream_id: int | None,
 ) -> DreamFinancialProgress:
+    if dream_id is None:
+        return DreamFinancialProgress(
+            total_amount=Decimal("0"),
+            target_amount=None,
+            remaining_amount=None,
+            progress_percent=Decimal("0"),
+        )
+
     dream = (
         db.query(Dream)
         .filter(
@@ -107,6 +120,9 @@ def sync_dream_milestone_financial_progress(
         )
 
     progress = get_dream_financial_progress(db, user_id, dream)
+    # Com contas vinculadas, o valor realizado de cada marco acompanha
+    # automaticamente o saldo dessas contas; sem contas, vale o valor manual.
+    uses_linked_accounts = progress.linked_account_count > 0
 
     milestones = (
         db.query(DreamMilestone).filter(DreamMilestone.dream_id == dream_id).all()
@@ -129,6 +145,9 @@ def sync_dream_milestone_financial_progress(
                 if dream.smart_financial_target_value is not None
                 else None
             )
+
+        if uses_linked_accounts:
+            milestone.financial_current_value = progress.total_amount
 
         milestone.progress_percent = _compute_progress_percent(
             total_amount=(

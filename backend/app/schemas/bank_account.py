@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class BankAccountCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
-    objective_dream_id: int
+    objective_dream_id: int | None = None
     total_value: Decimal = Field(ge=0, decimal_places=2)
     allow_investment_income: bool = False
     allow_payments: bool = True
@@ -23,8 +23,8 @@ class BankAccountUpdate(BaseModel):
 class BankAccountRead(BaseModel):
     id: int
     name: str
-    objective_dream_id: int
-    objective_dream_title: str
+    objective_dream_id: int | None = None
+    objective_dream_title: str | None = None
     total_value: Decimal
     allow_investment_income: bool
     allow_payments: bool

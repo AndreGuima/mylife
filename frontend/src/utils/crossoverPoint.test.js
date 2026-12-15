@@ -173,3 +173,24 @@ test("projection includes the balance with contributions", () => {
 
   assert.ok(Math.abs(last.withContributions - 1600000) < 100);
 });
+
+test("withdrawal tax raises the gross withdrawal and the required patrimony", () => {
+  const r = calculateCrossoverPoint({ ...baseInputs, withdrawalTax: 5 });
+
+  assert.equal(r.valid, true);
+  assert.equal(r.annualSpending, 48000);
+  assert.equal(Math.round(r.grossAnnualWithdrawal), 50526);
+  assert.equal(Math.round(r.annualTax), 2526);
+  assert.equal(Math.round(r.requiredPatrimony), 1010526);
+});
+
+test("withdrawal tax must be below 100%", () => {
+  assert.equal(
+    calculateCrossoverPoint({ ...baseInputs, withdrawalTax: 100 }).valid,
+    false,
+  );
+  assert.equal(
+    calculateCrossoverPoint({ ...baseInputs, withdrawalTax: -1 }).valid,
+    false,
+  );
+});

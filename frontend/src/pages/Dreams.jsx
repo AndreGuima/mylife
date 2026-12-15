@@ -4,6 +4,7 @@ import { confirm, notify } from "../core/toast";
 import { getApiErrorMessage } from "../core/apiError";
 import habitsService from "../services/habitsService";
 import dreamsService from "../services/dreamsService";
+import bankAccountsService from "../services/bankAccountsService";
 
 function formatCurrencyInput(value) {
   const digits = String(value || "").replace(/\D/g, "");
@@ -37,6 +38,7 @@ function newDraft() {
       financialTargetValue: "",
     },
     linkedHabitIds: [],
+    linkedBankAccountIds: [],
     milestones: [],
   };
 }
@@ -71,6 +73,9 @@ function draftFromDream(dream) {
         : "",
     },
     linkedHabitIds: [...(dream.linkedHabitIds || [])],
+    linkedBankAccountIds: (dream.linkedBankAccounts || []).map(
+      (account) => account.id,
+    ),
     milestones: (dream.milestones || []).map((milestone, index) => ({
       id: milestone.id,
       title: milestone.title,
@@ -101,6 +106,7 @@ function dreamPayloadFromDraft(draft) {
         : null,
     },
     linkedHabitIds: draft.linkedHabitIds,
+    linkedBankAccountIds: draft.linkedBankAccountIds,
     milestones: draft.milestones.map((milestone) => ({
       id: typeof milestone.id === "number" ? milestone.id : undefined,
       title: milestone.title,
@@ -193,6 +199,107 @@ function toggleLinkedHabit(setDraftState, habitId) {
   });
 }
 
+function toggleLinkedBankAccount(setDraftState, accountId) {
+  setDraftState((prev) => {
+    const alreadyLinked = prev.linkedBankAccountIds.includes(accountId);
+    return {
+      ...prev,
+      linkedBankAccountIds: alreadyLinked
+        ? prev.linkedBankAccountIds.filter((id) => id !== accountId)
+        : [...prev.linkedBankAccountIds, accountId],
+    };
+  });
+}
+
+function formatMoney(value) {
+  return Number(value ?? 0).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
+
+function LinkedAccountsPicker({
+  accounts,
+  selectedIds,
+  dreamId,
+  onToggle,
+  compact = false,
+}) {
+  const selectedTotal = accounts
+    .filter((account) => selectedIds.includes(account.id))
+    .reduce((acc, account) => acc + Number(account.total_value ?? 0), 0);
+
+  return (
+    <div
+      className={
+        compact
+          ? "border themed-border rounded themed-card p-3"
+          : "border themed-border rounded-lg p-3"
+      }
+    >
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <h3 className={compact ? "font-medium text-sm" : "font-medium"}>
+          Contas vinculadas
+        </h3>
+        <Link
+          to="/finances/patrimony/accounts"
+          className="text-sm font-medium text-blue-500 hover:underline"
+        >
+          + adicionar conta
+        </Link>
+      </div>
+      <p className="text-xs themed-muted mb-2">
+        O valor realizado dos marcos acompanha automaticamente o saldo das
+        contas vinculadas.
+      </p>
+      {accounts.length === 0 ? (
+        <p className="text-sm themed-muted">
+          Cadastre contas antes de vincular.
+        </p>
+      ) : (
+        <>
+          <div className="space-y-2 max-h-44 overflow-auto pr-1">
+            {accounts.map((account) => {
+              const linkedElsewhere =
+                account.objective_dream_id != null &&
+                account.objective_dream_id !== dreamId;
+              return (
+                <label
+                  key={account.id}
+                  className="flex items-center justify-between gap-2 text-sm"
+                >
+                  <span className="min-w-0">
+                    <span>{account.name}</span>{" "}
+                    <span className="themed-muted">
+                      · {formatMoney(account.total_value)}
+                    </span>
+                    {linkedElsewhere && (
+                      <span className="block text-xs themed-muted">
+                        vinculada a “{account.objective_dream_title}” — será
+                        movida para este objetivo
+                      </span>
+                    )}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.includes(account.id)}
+                    onChange={() => onToggle(account.id)}
+                  />
+                </label>
+              );
+            })}
+          </div>
+          {selectedIds.length > 0 && (
+            <div className="mt-2 text-sm font-medium">
+              Total vinculado: {formatMoney(selectedTotal)}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function addMilestone(
   setDraftState,
   title,
@@ -268,6 +375,7 @@ function removeMilestone(setDraftState, milestoneId) {
 export default function Dreams() {
   const [dreams, setDreams] = useState([]);
   const [habits, setHabits] = useState([]);
+  const [bankAccounts, setBankAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [savingDream, setSavingDream] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -294,12 +402,14 @@ export default function Dreams() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [dreamsData, habitsData] = await Promise.all([
+        const [dreamsData, habitsData, accountsData] = await Promise.all([
           dreamsService.list(),
           habitsService.list({ include_stats: true }),
+          bankAccountsService.list(),
         ]);
         setDreams(dreamsData);
         setHabits(habitsData);
+        setBankAccounts(Array.isArray(accountsData) ? accountsData : []);
       } catch (err) {
         notify.error(getApiErrorMessage(err, "Erro ao carregar sonhos"));
       } finally {
@@ -309,6 +419,17 @@ export default function Dreams() {
 
     loadData();
   }, []);
+
+  // Vincular uma conta pode movê-la de outro objetivo: recarrega objetivos e
+  // contas para que todos os cards reflitam os novos valores.
+  async function reloadDreamsAndAccounts() {
+    const [dreamsData, accountsData] = await Promise.all([
+      dreamsService.list(),
+      bankAccountsService.list(),
+    ]);
+    setDreams(dreamsData);
+    setBankAccounts(Array.isArray(accountsData) ? accountsData : []);
+  }
 
   const habitsById = useMemo(
     () => new Map(habits.map((habit) => [habit.id, habit])),
@@ -330,6 +451,9 @@ export default function Dreams() {
         dreamPayloadFromDraft(draft),
       );
       setDreams((prev) => [createdDream, ...prev]);
+      if (draft.linkedBankAccountIds.length > 0) {
+        await reloadDreamsAndAccounts();
+      }
       setDraft(newDraft());
       setMilestoneTitle("");
       setMilestoneDate("");
@@ -390,6 +514,7 @@ export default function Dreams() {
       setDreams((prev) =>
         prev.map((dream) => (dream.id === dreamId ? updatedDream : dream)),
       );
+      await reloadDreamsAndAccounts();
       notify.success("Sonho atualizado");
       cancelEdit();
     } catch (err) {
@@ -409,6 +534,17 @@ export default function Dreams() {
         try {
           await dreamsService.remove(dreamId);
           setDreams((prev) => prev.filter((dream) => dream.id !== dreamId));
+          setBankAccounts((prev) =>
+            prev.map((account) =>
+              account.objective_dream_id === dreamId
+                ? {
+                    ...account,
+                    objective_dream_id: null,
+                    objective_dream_title: null,
+                  }
+                : account,
+            ),
+          );
           if (editingDreamId === dreamId) {
             cancelEdit();
           }
@@ -502,6 +638,15 @@ export default function Dreams() {
                 />
               </div>
             </div>
+
+            <LinkedAccountsPicker
+              accounts={bankAccounts}
+              selectedIds={draft.linkedBankAccountIds}
+              dreamId={null}
+              onToggle={(accountId) =>
+                toggleLinkedBankAccount(setDraft, accountId)
+              }
+            />
 
             <div className="border themed-border rounded-lg p-3">
               <div className="flex items-center justify-between gap-2 mb-2">
@@ -853,6 +998,16 @@ export default function Dreams() {
                           />
                         </div>
 
+                        <LinkedAccountsPicker
+                          compact
+                          accounts={bankAccounts}
+                          selectedIds={editDraft.linkedBankAccountIds}
+                          dreamId={dream.id}
+                          onToggle={(accountId) =>
+                            toggleLinkedBankAccount(setEditDraft, accountId)
+                          }
+                        />
+
                         <div className="border themed-border rounded themed-card p-3">
                           <div className="font-medium text-sm mb-2">
                             Hábitos vinculados
@@ -1119,6 +1274,39 @@ export default function Dreams() {
                     </div>
                     <div className="sr-only" aria-live="polite">
                       Progresso: {progress}%
+                    </div>
+
+                    <div className="mt-4">
+                      <h3 className="font-medium mb-2">Contas vinculadas</h3>
+                      {(dream.linkedBankAccounts || []).length === 0 ? (
+                        <p className="text-sm themed-muted">
+                          Nenhuma conta vinculada. Os marcos usam o valor
+                          informado manualmente.
+                        </p>
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap gap-2">
+                            {dream.linkedBankAccounts.map((account) => (
+                              <span
+                                key={account.id}
+                                className="text-xs px-2 py-1 rounded-full border themed-subtle themed-border"
+                              >
+                                {account.name} ·{" "}
+                                {formatMoney(account.totalValue)}
+                              </span>
+                            ))}
+                          </div>
+                          <p className="text-sm themed-muted mt-2">
+                            Total nas contas:{" "}
+                            <span className="font-medium">
+                              {formatMoney(dream.smart?.financialCurrentValue)}
+                            </span>
+                            {dream.smart?.financialTargetValue
+                              ? ` de ${formatMoney(dream.smart.financialTargetValue)}`
+                              : ""}
+                          </p>
+                        </>
+                      )}
                     </div>
 
                     <div className="mt-4">

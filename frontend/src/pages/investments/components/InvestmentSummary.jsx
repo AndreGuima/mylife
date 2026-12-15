@@ -1,9 +1,9 @@
 import { Link } from "react-router-dom";
+import ContributionCalendarCard from "./ContributionCalendarCard";
 
 export default function InvestmentSummary({
   totalInvested,
   totalCurrent,
-  profitability,
   formatCurrency,
 }) {
   const valueClassName = "text-2xl font-bold";
@@ -22,19 +22,7 @@ export default function InvestmentSummary({
         <p className="themed-muted text-sm mt-1">Posição atual da carteira</p>
       </div>
 
-      <div className="themed-card themed-border border rounded-xl p-5 min-w-0">
-        <h2 className="font-semibold mb-1">Rentabilidade</h2>
-        <p
-          className={`${valueClassName} ${
-            profitability >= 0 ? "text-green-600" : "text-red-600"
-          }`}
-        >
-          {profitability.toFixed(2)}%
-        </p>
-        <p className="themed-muted text-sm mt-1">
-          {formatCurrency(totalCurrent - totalInvested)} no total
-        </p>
-      </div>
+      <ContributionCalendarCard formatCurrency={formatCurrency} />
 
       <div className="themed-card themed-border border rounded-xl p-5 min-w-0">
         <h2 className="font-semibold mb-1">Dividendos</h2>

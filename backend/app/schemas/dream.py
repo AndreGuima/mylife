@@ -33,6 +33,7 @@ class DreamCreate(BaseModel):
     description: Optional[str] = None
     smart: DreamSmartPayload = Field(default_factory=DreamSmartPayload)
     linkedHabitIds: list[int] = Field(default_factory=list)
+    linkedBankAccountIds: list[int] = Field(default_factory=list)
     milestones: list[DreamMilestonePayload] = Field(default_factory=list)
 
 
@@ -41,6 +42,7 @@ class DreamUpdate(BaseModel):
     description: Optional[str] = None
     smart: Optional[DreamSmartPayload] = None
     linkedHabitIds: Optional[list[int]] = None
+    linkedBankAccountIds: Optional[list[int]] = None
     milestones: Optional[list[DreamMilestonePayload]] = None
 
 
@@ -65,12 +67,19 @@ class DreamSmartRead(BaseModel):
     financialProgressPercent: Optional[Decimal] = None
 
 
+class DreamLinkedBankAccountRead(BaseModel):
+    id: int
+    name: str
+    totalValue: Decimal
+
+
 class DreamRead(BaseModel):
     id: int
     title: str
     description: Optional[str] = None
     smart: DreamSmartRead
     linkedHabitIds: list[int]
+    linkedBankAccounts: list[DreamLinkedBankAccountRead] = Field(default_factory=list)
     milestones: list[DreamMilestoneRead]
     createdAt: Optional[datetime] = None
     updatedAt: Optional[datetime] = None

@@ -9,6 +9,7 @@ import {
   buildPatrimonyComparisonSummary,
   getPatrimonyComparisonDelta,
 } from "../utils/patrimonyComparison";
+import { buildPatrimonyCsv, downloadCsv } from "../utils/patrimonyCsv";
 
 function toDateKey(value) {
   if (!value) return null;
@@ -473,16 +474,44 @@ export default function PatrimonyDashboards() {
     [chartPoints],
   );
 
+  function handleExportCsv() {
+    if (chart.points.length === 0) {
+      notify.error("Nenhum valor para exportar");
+      return;
+    }
+
+    const csv = buildPatrimonyCsv(
+      chart.points,
+      chart.totalSeries,
+      chart.accountSeries,
+    );
+    const today = new Date().toISOString().slice(0, 10);
+    const period = selectedPeriodLabel.toLowerCase().replace("á", "a");
+    downloadCsv(csv, `patrimonio-${period}-${today}.csv`);
+    notify.success("CSV exportado");
+  }
+
   return (
     <div className="p-6 max-w-6xl mx-auto">
-      <div className="flex items-center justify-between mb-6 gap-3">
+      <div className="flex flex-wrap items-center justify-between mb-6 gap-3">
         <h1 className="text-3xl font-bold">Dashboards de Patrimônio</h1>
-        <Link
-          to="/finances/patrimony"
-          className="themed-card themed-border border px-3 py-2 rounded hover:opacity-90 transition"
-        >
-          Voltar para Patrimônio
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={loading || chart.points.length === 0}
+            title={`Exporta a evolução do período selecionado (${selectedPeriodLabel})`}
+            className="bg-blue-600 text-white px-3 py-2 rounded hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Exportar CSV
+          </button>
+          <Link
+            to="/finances/patrimony"
+            className="themed-card themed-border border px-3 py-2 rounded hover:opacity-90 transition"
+          >
+            Voltar para Patrimônio
+          </Link>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">

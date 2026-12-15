@@ -122,6 +122,8 @@ export default function DreamDetails() {
     }
   }
 
+  const hasLinkedAccounts = (dream?.linkedBankAccounts || []).length > 0;
+
   const habitNames = useMemo(() => {
     const byId = new Map(habits.map((habit) => [habit.id, habit.title]));
     return (dream?.linkedHabitIds || []).map((habitId) => ({
@@ -288,6 +290,10 @@ export default function DreamDetails() {
                       >
                         Cancelar
                       </button>
+                    </div>
+                  ) : hasLinkedAccounts ? (
+                    <div className="mt-3 text-xs themed-muted">
+                      Atualizado automaticamente pelas contas vinculadas.
                     </div>
                   ) : (
                     <button

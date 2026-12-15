@@ -15,8 +15,8 @@ class BankAccount(Base):
     user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    objective_dream_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("dreams.id", ondelete="RESTRICT"), nullable=False
+    objective_dream_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("dreams.id", ondelete="SET NULL"), nullable=True
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     total_value: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
@@ -36,7 +36,7 @@ class BankAccount(Base):
     )
 
     user: Mapped["User"] = relationship("User", back_populates="bank_accounts")
-    objective_dream: Mapped["Dream"] = relationship(
+    objective_dream: Mapped["Dream | None"] = relationship(
         "Dream",
         back_populates="bank_accounts",
     )

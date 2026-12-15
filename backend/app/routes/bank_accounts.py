@@ -36,7 +36,9 @@ def _to_response(account: BankAccount) -> BankAccountRead:
         id=account.id,
         name=account.name,
         objective_dream_id=account.objective_dream_id,
-        objective_dream_title=account.objective_dream.title,
+        objective_dream_title=(
+            account.objective_dream.title if account.objective_dream else None
+        ),
         total_value=account.total_value,
         allow_investment_income=bool(account.allow_investment_income),
         allow_payments=bool(account.allow_payments),
@@ -170,12 +172,16 @@ def create_account(
     user: User = Depends(get_current_user),
 ):
     with transaction_scope(db):
-        dream = _validate_dream_belongs_to_user(db, user.id, payload.objective_dream_id)
+        dream_id = None
+        if payload.objective_dream_id is not None:
+            dream_id = _validate_dream_belongs_to_user(
+                db, user.id, payload.objective_dream_id
+            ).id
 
         account = BankAccount(
             user_id=user.id,
             name=payload.name.strip(),
-            objective_dream_id=dream.id,
+            objective_dream_id=dream_id,
             total_value=to_money_decimal("0.00"),
             allow_investment_income=bool(payload.allow_investment_income),
             allow_payments=bool(payload.allow_payments),
@@ -322,6 +328,9 @@ def update_account(
                 db, user.id, payload.objective_dream_id
             )
             account.objective_dream_id = dream.id
+        elif "objective_dream_id" in payload.model_fields_set:
+            # null explícito desvincula a conta do objetivo
+            account.objective_dream_id = None
 
         if payload.total_value is not None:
             current_total = to_money_decimal(account.total_value)

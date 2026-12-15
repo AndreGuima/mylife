@@ -113,7 +113,10 @@ export default function BankAccounts() {
     setEditingAccountId(account.id);
     setAccountForm({
       name: account.name,
-      objectiveDreamId: String(account.objective_dream_id),
+      objectiveDreamId:
+        account.objective_dream_id != null
+          ? String(account.objective_dream_id)
+          : "",
       totalValue: formatCurrencyInput(String(account.total_value || "")),
       allowInvestmentIncome: Boolean(account.allow_investment_income),
       allowPayments: Boolean(account.allow_payments),
@@ -124,16 +127,13 @@ export default function BankAccounts() {
     e.preventDefault();
 
     const name = String(accountForm.name || "").trim();
-    const objectiveDreamId = Number(accountForm.objectiveDreamId);
+    const objectiveDreamId = accountForm.objectiveDreamId
+      ? Number(accountForm.objectiveDreamId)
+      : null;
     const totalValue = parseCurrencyInput(accountForm.totalValue);
 
     if (!name) {
       notify.error("Informe o nome da conta");
-      return;
-    }
-
-    if (!objectiveDreamId) {
-      notify.error("Selecione um objetivo");
       return;
     }
 
@@ -311,7 +311,7 @@ export default function BankAccounts() {
                 }))
               }
             >
-              <option value="">Selecione um objetivo</option>
+              <option value="">Sem objetivo</option>
               {dreams.map((dream) => (
                 <option key={dream.id} value={dream.id}>
                   {dream.title}

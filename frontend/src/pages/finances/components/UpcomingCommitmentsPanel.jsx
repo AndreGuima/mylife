@@ -45,6 +45,10 @@ function formatDate(value) {
 }
 
 function relativeDay(days) {
+  if (days < 0) {
+    const late = -days;
+    return `Há ${late} ${late === 1 ? "dia" : "dias"}`;
+  }
   if (days === 0) return "Hoje";
   if (days === 1) return "Amanhã";
   return `Em ${days} dias`;
@@ -98,6 +102,7 @@ export default function UpcomingCommitmentsPanel() {
       ),
     [items],
   );
+  const overdueCount = items.filter((item) => item.overdue).length;
 
   return (
     <section className="themed-card themed-border border rounded-xl p-5 mt-8">
@@ -106,11 +111,16 @@ export default function UpcomingCommitmentsPanel() {
           <h2 className="text-xl font-semibold">Próximos Compromissos</h2>
           <p className="themed-muted text-sm">
             Despesas recorrentes e aportes previstos para os próximos{" "}
-            {WINDOW_DAYS} dias.
+            {WINDOW_DAYS} dias, além dos atrasados.
           </p>
         </div>
         {!loading && items.length > 0 ? (
-          <div className="text-sm themed-muted flex flex-wrap gap-x-4">
+          <div className="text-sm themed-muted flex flex-wrap items-center gap-x-4">
+            {overdueCount > 0 ? (
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-red-600 text-white">
+                {overdueCount} {overdueCount === 1 ? "atrasado" : "atrasados"}
+              </span>
+            ) : null}
             <span>
               Despesas:{" "}
               <strong className="text-red-600">
@@ -137,7 +147,8 @@ export default function UpcomingCommitmentsPanel() {
         <p className="themed-muted text-sm">Carregando...</p>
       ) : items.length === 0 ? (
         <p className="themed-muted text-sm">
-          Nenhum compromisso nos próximos {WINDOW_DAYS} dias. Cadastre em{" "}
+          Nenhum compromisso atrasado ou nos próximos {WINDOW_DAYS} dias.
+          Cadastre em{" "}
           <Link
             to={TYPE_CONFIG.recurring.to}
             className="text-blue-600 hover:underline"
@@ -162,12 +173,22 @@ export default function UpcomingCommitmentsPanel() {
               <li key={item.key}>
                 <Link
                   to={config.to}
-                  className="flex flex-wrap items-center gap-3 py-3 px-2 -mx-2 rounded-lg hover:bg-black/5 transition"
+                  className={`flex flex-wrap items-center gap-3 py-3 px-2 -mx-2 rounded-lg transition ${
+                    item.overdue
+                      ? "bg-red-50 border-l-4 border-red-500 hover:bg-red-100"
+                      : "hover:bg-black/5"
+                  }`}
                 >
                   <div className="w-28 shrink-0">
                     <div className="font-medium">{formatDate(item.date)}</div>
                     <div
-                      className={`text-xs ${days <= 3 ? "text-amber-600 font-semibold" : "themed-muted"}`}
+                      className={`text-xs ${
+                        item.overdue
+                          ? "text-red-600 font-semibold"
+                          : days <= 3
+                            ? "text-amber-600 font-semibold"
+                            : "themed-muted"
+                      }`}
                     >
                       {relativeDay(days)}
                     </div>
@@ -177,6 +198,11 @@ export default function UpcomingCommitmentsPanel() {
                       {item.description}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                      {item.overdue ? (
+                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-red-600 text-white">
+                          Atrasado
+                        </span>
+                      ) : null}
                       <span
                         className={`text-xs px-2 py-0.5 rounded-full ${config.badge}`}
                       >

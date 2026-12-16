@@ -58,12 +58,17 @@ test("lists unlaunched recurring due dates within the window", () => {
 
   const result = upcomingCommitments(recurring, [], "2026-12-16");
   assert.deepEqual(
-    result.map((item) => [item.description, item.date]),
-    // Internet: dezembro já lançado e 20/01 fica fora dos 30 dias.
-    [["Condomínio", "2027-01-10"]],
+    result.map((item) => [item.description, item.date, item.overdue]),
+    // Internet: dezembro já lançado e 20/01 fica fora dos 30 dias, mas
+    // novembro não foi lançado. Condomínio 10/11 fica antes da janela.
+    [
+      ["Internet", "2026-11-20", true],
+      ["Condomínio", "2026-12-10", true],
+      ["Condomínio", "2027-01-10", false],
+    ],
   );
   assert.equal(result[0].type, "recurring");
-  assert.equal(result[0].value, 800);
+  assert.equal(result[1].value, 800);
 });
 
 test("clamps due day to month end and respects start date", () => {
@@ -88,7 +93,10 @@ test("clamps due day to month end and respects start date", () => {
   const result = upcomingCommitments(recurring, [], "2026-02-10");
   assert.deepEqual(
     result.map((item) => [item.description, item.date]),
-    [["Aluguel", "2026-02-28"]],
+    [
+      ["Aluguel", "2026-01-31"],
+      ["Aluguel", "2026-02-28"],
+    ],
   );
 });
 
@@ -143,12 +151,34 @@ test("includes only planned contributions within the window, sorted", () => {
   ];
   const result = upcomingCommitments(recurring, contributions, "2026-12-16");
   assert.deepEqual(
-    result.map((item) => [item.type, item.description, item.date]),
+    result.map((item) => [
+      item.type,
+      item.description,
+      item.date,
+      item.overdue,
+    ]),
     [
-      ["contribution", "Caixinha", "2026-12-17"],
-      ["recurring", "Luz", "2026-12-18"],
-      ["contribution", "Tesouro", "2026-12-20"],
+      ["recurring", "Luz", "2026-11-18", true],
+      ["contribution", "Atrasado", "2026-12-10", true],
+      ["contribution", "Caixinha", "2026-12-17", false],
+      ["recurring", "Luz", "2026-12-18", false],
+      ["contribution", "Tesouro", "2026-12-20", false],
     ],
   );
-  assert.equal(result[0].detail, "Remanejamento");
+  assert.equal(result[2].detail, "Remanejamento");
+});
+
+test("lists old planned contributions as overdue", () => {
+  const contributions = [
+    {
+      id: 1,
+      description: "Esquecido",
+      status: "planned",
+      planned_date: "2026-06-01",
+      planned_value: "300",
+    },
+  ];
+  const result = upcomingCommitments([], contributions, "2026-12-16");
+  assert.equal(result.length, 1);
+  assert.equal(result[0].overdue, true);
 });

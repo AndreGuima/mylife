@@ -1,6 +1,10 @@
 // Próximos Compromissos: junta as Despesas Recorrentes ainda não lançadas e
 // os aportes planejados do Calendário de Aportes que vencem numa janela de
-// dias a partir de hoje. Datas trafegam como "YYYY-MM-DD".
+// dias a partir de hoje, além dos atrasados. Datas trafegam como "YYYY-MM-DD".
+//
+// Atrasados: aportes planejados com data passada (qualquer data) e
+// vencimentos de despesas recorrentes não lançados nos últimos `days` dias.
+// O limite evita listar meses antigos de despesas que nunca são lançadas.
 
 function toNumber(value) {
   const number = Number(value);
@@ -57,13 +61,14 @@ export function upcomingCommitments(
   days = 30,
 ) {
   const horizon = addDaysIso(todayIso, days);
+  const overdueFrom = addDaysIso(todayIso, -days);
   const result = [];
 
   (Array.isArray(recurringExpenses) ? recurringExpenses : [])
     .filter((item) => item.is_active && item.due_day)
     .forEach((item) => {
       const launched = new Set(item.launched_months || []);
-      recurringDueDates(item, todayIso, horizon)
+      recurringDueDates(item, overdueFrom, horizon)
         .filter((date) => !item.start_date || date >= item.start_date)
         .filter((date) => !launched.has(date.slice(0, 7)))
         .forEach((date) => {
@@ -74,17 +79,13 @@ export function upcomingCommitments(
             description: item.description,
             detail: item.expense_category_name || null,
             value: toNumber(item.value),
+            overdue: date < todayIso,
           });
         });
     });
 
   (Array.isArray(contributions) ? contributions : [])
-    .filter(
-      (item) =>
-        item.status === "planned" &&
-        item.planned_date >= todayIso &&
-        item.planned_date <= horizon,
-    )
+    .filter((item) => item.status === "planned" && item.planned_date <= horizon)
     .forEach((item) => {
       result.push({
         key: `contribution-${item.id}`,
@@ -93,6 +94,7 @@ export function upcomingCommitments(
         description: item.description,
         detail: item.is_reallocation ? "Remanejamento" : null,
         value: toNumber(item.planned_value),
+        overdue: item.planned_date < todayIso,
       });
     });
 

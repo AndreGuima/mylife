@@ -77,6 +77,13 @@ jobs:
           done
 
       # DOCKERFILE
+      - name: Login no Docker Hub (evita limite/erro de pull anônimo)
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Validar Dockerfile do backend
         run: |
           docker build -t backend-ci-test ./backend
@@ -128,6 +135,13 @@ jobs:
         run: |
           cd frontend
           npm run build
+
+      - name: Login no Docker Hub (evita limite/erro de pull anônimo)
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Validar Dockerfile do frontend
         run: |

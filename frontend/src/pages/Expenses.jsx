@@ -10,7 +10,6 @@ import { notify } from "../core/toast";
 import { getApiErrorMessage } from "../core/apiError";
 
 const EXPENSES_PAGE_SIZE = 10;
-const EXCLUDED_TOP_CATEGORY = "Pagamento de Fatura";
 
 function formatCurrency(value) {
   return Number(value || 0).toLocaleString("pt-BR", {
@@ -178,24 +177,6 @@ export default function Expenses() {
         launchDate.getFullYear() === now.getFullYear();
       return isSameMonth ? acc + Number(item.value || 0) : acc;
     }, 0);
-  }, [expenses]);
-
-  const topCategory = useMemo(() => {
-    const eligibleExpenses = expenses.filter(
-      (item) =>
-        item.expense_category_name?.trim().toLowerCase() !==
-        EXCLUDED_TOP_CATEGORY.toLowerCase(),
-    );
-
-    if (eligibleExpenses.length === 0) return "-";
-
-    const totalsByCategory = eligibleExpenses.reduce((acc, item) => {
-      const key = item.expense_category_name || "Sem categoria";
-      acc[key] = (acc[key] || 0) + Number(item.value || 0);
-      return acc;
-    }, {});
-
-    return Object.entries(totalsByCategory).sort((a, b) => b[1] - a[1])[0][0];
   }, [expenses]);
 
   const filteredExpenses = useMemo(() => {
@@ -724,13 +705,16 @@ export default function Expenses() {
           <p className="themed-muted text-sm mt-1">Total lançado no período</p>
         </div>
 
-        <div className="themed-card themed-border border rounded-xl p-5">
-          <h2 className="font-semibold mb-1">Maior Categoria</h2>
-          <p className="text-2xl font-bold">{topCategory}</p>
+        <Link
+          to="/finances/expenses/credit-card-settings"
+          className="themed-card themed-border border rounded-xl p-5 hover:shadow-md transition block"
+        >
+          <h2 className="font-semibold mb-1">Uso do Cartão</h2>
+          <p className="text-2xl font-bold">Abrir</p>
           <p className="themed-muted text-sm mt-1">
-            Categoria com maior impacto
+            Limites, vencimento e planejado x realizado
           </p>
-        </div>
+        </Link>
 
         <Link
           to="/finances/expenses/pay-invoice"

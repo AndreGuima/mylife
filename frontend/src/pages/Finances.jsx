@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import UpcomingCommitmentsPanel from "./finances/components/UpcomingCommitmentsPanel";
 
 export default function Finances() {
   return (
@@ -93,6 +94,8 @@ export default function Finances() {
           </div>
         </Link>
       </div>
+
+      <UpcomingCommitmentsPanel />
     </div>
   );
 }

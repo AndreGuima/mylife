@@ -108,7 +108,15 @@ function computeAxisValues(minValue, maxValue, tickCount) {
   return { yMin, yMax, yValues };
 }
 
-function buildSeriesFromSnapshots(snapshots) {
+function buildSeriesFromSnapshots(snapshots, currentAccounts = []) {
+  const currentNameById = new Map(
+    (currentAccounts || [])
+      .filter((account) => account?.id != null)
+      .map((account) => [
+        String(account.id),
+        String(account.name || "").trim(),
+      ]),
+  );
   const latestByDate = new Map();
 
   (snapshots || []).forEach((snapshot) => {
@@ -135,7 +143,6 @@ function buildSeriesFromSnapshots(snapshots) {
     }));
 
   const accountEntries = [];
-  const seenAccounts = new Set();
 
   points.forEach((point) => {
     point.accounts.forEach((account) => {
@@ -146,11 +153,25 @@ function buildSeriesFromSnapshots(snapshots) {
           ? `id:${account.bank_account_id}`
           : `name:${label}`;
 
-      if (seenAccounts.has(key)) return;
+      const existing = accountEntries.find((entry) => entry.key === key);
+      if (existing) {
+        // points are sorted oldest -> newest, so keep the most recent name
+        existing.label = label;
+        return;
+      }
 
-      seenAccounts.add(key);
-      accountEntries.push({ key, label });
+      accountEntries.push({
+        key,
+        label,
+        bankAccountId: account.bank_account_id,
+      });
     });
+  });
+
+  accountEntries.forEach((entry) => {
+    if (entry.bankAccountId == null) return;
+    const currentName = currentNameById.get(String(entry.bankAccountId));
+    if (currentName) entry.label = currentName;
   });
 
   const accountSeries = accountEntries.map((entry, index) => ({
@@ -174,6 +195,16 @@ function buildSeriesFromSnapshots(snapshots) {
     }),
   }));
 
+  // Hide accounts that never had a non-zero value in the period.
+  const visibleAccountSeries = accountSeries
+    .filter((series) =>
+      series.values.some((value) => value != null && value !== 0),
+    )
+    .map((series, index) => ({
+      ...series,
+      color: LINE_COLORS[index % LINE_COLORS.length],
+    }));
+
   const totalSeries = {
     id: ALL_SERIES_ID,
     label: "Tudo",
@@ -182,7 +213,7 @@ function buildSeriesFromSnapshots(snapshots) {
     values: points.map((point) => point.total),
   };
 
-  return { points, accountSeries, totalSeries };
+  return { points, accountSeries: visibleAccountSeries, totalSeries };
 }
 
 function buildAccountPieSlices(accounts) {
@@ -437,7 +468,10 @@ export default function PatrimonyDashboards() {
     loadData();
   }, [periodDays]);
 
-  const chart = useMemo(() => buildSeriesFromSnapshots(snapshots), [snapshots]);
+  const chart = useMemo(
+    () => buildSeriesFromSnapshots(snapshots, accounts),
+    [snapshots, accounts],
+  );
   const selectableSeries = useMemo(
     () => [chart.totalSeries, ...chart.accountSeries],
     [chart.totalSeries, chart.accountSeries],

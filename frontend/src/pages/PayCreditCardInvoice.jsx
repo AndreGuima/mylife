@@ -31,6 +31,29 @@ function getPeriodEndDate(year, month) {
   return new Date(year, month, 0);
 }
 
+function formatDate(isoDate) {
+  if (!isoDate) return "-";
+  const [year, month, day] = String(isoDate).split("-");
+  return `${day}/${month}/${year}`;
+}
+
+function isInCycle(expense, cycle) {
+  return Boolean(
+    cycle &&
+    expense.launch_date >= cycle.cycle_start &&
+    expense.launch_date <= cycle.cycle_end,
+  );
+}
+
+// Pré-seleção: só os gastos do ciclo da fatura. Sem ciclo conhecido (cartão
+// sem dia de fechamento/vencimento), mantém o comportamento antigo: tudo.
+function getDefaultSelection(expenses, cycle) {
+  const pool = cycle
+    ? expenses.filter((expense) => isInCycle(expense, cycle))
+    : expenses;
+  return pool.map((expense) => expense.id);
+}
+
 export default function PayCreditCardInvoice() {
   const period = getCurrentPeriod();
   const monthOptions = [
@@ -56,6 +79,7 @@ export default function PayCreditCardInvoice() {
   const [paymentDate, setPaymentDate] = useState(toDateInputValue(new Date()));
   const [creditExpenses, setCreditExpenses] = useState([]);
   const [selectedExpenseIds, setSelectedExpenseIds] = useState([]);
+  const [invoiceCycle, setInvoiceCycle] = useState(null);
   const [loading, setLoading] = useState(false);
   const [paying, setPaying] = useState(false);
 
@@ -94,7 +118,7 @@ export default function PayCreditCardInvoice() {
 
   const fetchInvoiceExpenses = useCallback(async ({ cardId, month, year }) => {
     if (!cardId) {
-      return [];
+      return { expenses: [], cycle: null };
     }
 
     const numericMonth = Number(month);
@@ -107,16 +131,21 @@ export default function PayCreditCardInvoice() {
       numericYear <= 2100;
 
     if (!validMonth || !validYear) {
-      return [];
+      return { expenses: [], cycle: null };
     }
 
-    const expensesData = await expensesService.list({
-      limit: 500,
-      offset: 0,
-    });
+    const [expensesData, cycle] = await Promise.all([
+      expensesService.list({
+        limit: 500,
+        offset: 0,
+      }),
+      creditCardsService
+        .getInvoiceCycle(cardId, { year: numericYear, month: numericMonth })
+        .catch(() => null),
+    ]);
     const periodEnd = getPeriodEndDate(numericYear, numericMonth);
     const list = Array.isArray(expensesData) ? expensesData : [];
-    return list.filter((expense) => {
+    const expenses = list.filter((expense) => {
       const launchDate = expense.launch_date
         ? new Date(`${expense.launch_date}T00:00:00`)
         : null;
@@ -132,6 +161,7 @@ export default function PayCreditCardInvoice() {
         isUntilSelectedPeriod
       );
     });
+    return { expenses, cycle };
   }, []);
 
   const loadInvoiceExpenses = useCallback(
@@ -142,13 +172,14 @@ export default function PayCreditCardInvoice() {
     } = {}) => {
       setLoading(true);
       try {
-        const filtered = await fetchInvoiceExpenses({
+        const { expenses, cycle } = await fetchInvoiceExpenses({
           cardId,
           month,
           year,
         });
-        setCreditExpenses(filtered);
-        setSelectedExpenseIds(filtered.map((expense) => expense.id));
+        setCreditExpenses(expenses);
+        setInvoiceCycle(cycle);
+        setSelectedExpenseIds(getDefaultSelection(expenses, cycle));
       } catch (err) {
         notify.error(getApiErrorMessage(err, "Erro ao carregar fatura"));
       } finally {
@@ -161,13 +192,14 @@ export default function PayCreditCardInvoice() {
   useEffect(() => {
     async function loadSelectedInvoiceExpenses() {
       try {
-        const filtered = await fetchInvoiceExpenses({
+        const { expenses, cycle } = await fetchInvoiceExpenses({
           cardId: selectedCardId,
           month: selectedMonth,
           year: selectedYear,
         });
-        setCreditExpenses(filtered);
-        setSelectedExpenseIds(filtered.map((expense) => expense.id));
+        setCreditExpenses(expenses);
+        setInvoiceCycle(cycle);
+        setSelectedExpenseIds(getDefaultSelection(expenses, cycle));
       } catch (err) {
         notify.error(getApiErrorMessage(err, "Erro ao carregar fatura"));
       } finally {
@@ -203,6 +235,19 @@ export default function PayCreditCardInvoice() {
       }
       return [...prev, expenseId];
     });
+  }
+
+  const cycleExpenseIds = useMemo(
+    () => getDefaultSelection(creditExpenses, invoiceCycle),
+    [creditExpenses, invoiceCycle],
+  );
+  const isCycleSelection =
+    invoiceCycle != null &&
+    selectedExpenseIds.length === cycleExpenseIds.length &&
+    cycleExpenseIds.every((id) => selectedExpenseIds.includes(id));
+
+  function handleSelectCycle() {
+    setSelectedExpenseIds(cycleExpenseIds);
   }
 
   function handleToggleAll() {
@@ -356,8 +401,29 @@ export default function PayCreditCardInvoice() {
 
       <div className="themed-card themed-border border rounded-xl p-5">
         <div className="flex flex-wrap gap-3 items-center justify-between mb-4">
-          <h2 className="text-xl font-semibold">Gastos da Fatura</h2>
-          <div className="flex gap-2">
+          <div>
+            <h2 className="text-xl font-semibold">Gastos da Fatura</h2>
+            {invoiceCycle && (
+              <p className="themed-muted text-sm">
+                {invoiceCycle.due_date
+                  ? `Fatura com vencimento em ${formatDate(invoiceCycle.due_date)}`
+                  : "Fatura do ciclo"}
+                : compras de {formatDate(invoiceCycle.cycle_start)} a{" "}
+                {formatDate(invoiceCycle.cycle_end)} (pré-selecionadas)
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {invoiceCycle && (
+              <button
+                type="button"
+                onClick={handleSelectCycle}
+                className="px-3 py-2 rounded themed-card themed-border border hover:opacity-90 transition disabled:opacity-50"
+                disabled={isCycleSelection || cycleExpenseIds.length === 0}
+              >
+                Selecionar ciclo
+              </button>
+            )}
             <button
               type="button"
               onClick={handleToggleAll}
@@ -415,7 +481,24 @@ export default function PayCreditCardInvoice() {
                         onChange={() => handleToggleExpense(expense.id)}
                       />
                     </td>
-                    <td className="py-2 pr-3">{expense.launch_date || "-"}</td>
+                    <td className="py-2 pr-3">
+                      <span>{expense.launch_date || "-"}</span>
+                      {invoiceCycle &&
+                        expense.launch_date &&
+                        !isInCycle(expense, invoiceCycle) && (
+                          <span
+                            className={`ml-2 text-xs rounded-full px-2 py-0.5 ${
+                              expense.launch_date > invoiceCycle.cycle_end
+                                ? "bg-blue-500/15 text-blue-500"
+                                : "bg-amber-500/15 text-amber-600"
+                            }`}
+                          >
+                            {expense.launch_date > invoiceCycle.cycle_end
+                              ? "Próxima fatura"
+                              : "Fatura anterior"}
+                          </span>
+                        )}
+                    </td>
                     <td className="py-2 pr-3">{expense.description || "-"}</td>
                     <td className="py-2 pr-3">
                       {expense.expense_category_name || "Sem categoria"}

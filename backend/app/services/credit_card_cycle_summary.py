@@ -7,7 +7,7 @@ para que os dois mostrem exatamente a mesma "Situação até hoje".
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from core.formatting import format_brl
@@ -21,7 +21,7 @@ from services.credit_card_cycle import (
     planned_value_at,
 )
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 ZERO = Decimal("0")
 
@@ -35,23 +35,41 @@ def load_limits(db: Session, card_id: int) -> list[CreditCardSpendingLimit]:
     )
 
 
+def _cycle_expense_filters(user_id: int, card_id: int, start: date, end: date):
+    """Critério único de "gasto no ciclo": usado no total e na listagem."""
+    return (
+        Expense.user_id == user_id,
+        Expense.credit_card_id == card_id,
+        Expense.payment_method == "credit",
+        Expense.launch_date >= start,
+        Expense.launch_date <= end,
+    )
+
+
 def load_daily_totals(
     db: Session, user_id: int, card_id: int, start: date, end: date
 ) -> dict[date, Decimal]:
     """Soma dos gastos no crédito do cartão por dia, dentro de ``[start, end]``."""
     rows = (
         db.query(Expense.launch_date, func.sum(Expense.value))
-        .filter(
-            Expense.user_id == user_id,
-            Expense.credit_card_id == card_id,
-            Expense.payment_method == "credit",
-            Expense.launch_date >= start,
-            Expense.launch_date <= end,
-        )
+        .filter(*_cycle_expense_filters(user_id, card_id, start, end))
         .group_by(Expense.launch_date)
         .all()
     )
     return {launch: Decimal(total or 0) for launch, total in rows}
+
+
+def load_cycle_expenses(
+    db: Session, user_id: int, card_id: int, start: date, end: date
+) -> list[Expense]:
+    """Lançamentos que compõem o "gasto no ciclo", em ordem cronológica."""
+    return (
+        db.query(Expense)
+        .options(joinedload(Expense.expense_category))
+        .filter(*_cycle_expense_filters(user_id, card_id, start, end))
+        .order_by(Expense.launch_date.asc(), Expense.id.asc())
+        .all()
+    )
 
 
 def cycle_due_date(card: CreditCard, cycle_end: date) -> date | None:
@@ -60,6 +78,33 @@ def cycle_due_date(card: CreditCard, cycle_end: date) -> date | None:
     if card.closing_day:
         return None
     return cycle_end
+
+
+def invoice_cycle_for_month(
+    card: CreditCard, year: int, month: int
+) -> tuple[date, date, date | None] | None:
+    """Ciclo da fatura "do mês": a que vence em ``year/month``.
+
+    Sem dia de vencimento (só fechamento), usa o ciclo que fecha no mês.
+    Retorna ``(cycle_start, cycle_end, due_date)`` ou ``None`` se o cartão
+    não tem dia de fechamento nem de vencimento.
+    """
+    boundary_day = card.closing_day or card.due_day
+    if boundary_day is None:
+        return None
+
+    month_start = date(year, month, 1)
+    # Começa dois ciclos antes do mês: o vencimento cai até ~1 mês após o
+    # fechamento, então a fatura do mês fecha no próprio mês ou no anterior.
+    reference = month_start - timedelta(days=62)
+    for _ in range(6):
+        cycle_start, cycle_end = compute_cycle(boundary_day, reference)
+        due_date = cycle_due_date(card, cycle_end)
+        key = due_date or cycle_end
+        if (key.year, key.month) == (year, month):
+            return cycle_start, cycle_end, due_date
+        reference = cycle_end + timedelta(days=1)
+    return None
 
 
 @dataclass

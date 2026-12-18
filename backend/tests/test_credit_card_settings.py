@@ -326,3 +326,92 @@ def test_installment_launch_dates_one_per_cycle():
             cycle_ends = [compute_cycle(closing_day, d)[1] for d in dates]
             assert len(set(cycle_ends)) == 12, (closing_day, start, dates)
             assert cycle_ends == sorted(cycle_ends)
+
+
+def test_cycle_expenses_match_dashboard_total(client: TestClient):
+    card_id = _create_card(client)
+    other_card_id = _create_card(client, "Itau")
+    category_id = _create_category(client)
+    client.put(f"/credit-cards/{card_id}/settings", json={"due_day": 10})
+
+    _create_credit_expense(client, card_id, category_id, "100.00", "2026-10-10")  # prev
+    _create_credit_expense(client, card_id, category_id, "200.00", "2026-10-11")
+    _create_credit_expense(client, card_id, category_id, "300.00", "2026-10-11")
+    _create_credit_expense(client, card_id, category_id, "50.50", "2026-11-03")
+    _create_credit_expense(client, card_id, category_id, "999.00", "2026-11-11")  # next
+    _create_credit_expense(client, other_card_id, category_id, "777.00", "2026-10-15")
+
+    params = {"reference_date": "2026-10-15"}
+    dashboard = client.get(
+        f"/credit-cards/{card_id}/cycle-dashboard", params=params
+    ).json()
+    res = client.get(f"/credit-cards/{card_id}/cycle-expenses", params=params)
+    assert res.status_code == 200
+    body = res.json()
+
+    assert body["cycle_start"] == "2026-10-11"
+    assert body["cycle_end"] == "2026-11-10"
+    assert Decimal(body["total"]) == Decimal(dashboard["total_actual"])
+    assert [(item["launch_date"], item["value"]) for item in body["items"]] == [
+        ("2026-10-11", "200.00"),
+        ("2026-10-11", "300.00"),
+        ("2026-11-03", "50.50"),
+    ]
+    assert body["items"][0]["expense_category_name"] == "Mercado"
+    assert body["items"][0]["description"] == "Compra"
+
+
+def test_cycle_expenses_requires_boundary_day_and_ownership(client: TestClient):
+    card_id = _create_card(client)
+    assert client.get(f"/credit-cards/{card_id}/cycle-expenses").status_code == 400
+    assert client.get("/credit-cards/9999/cycle-expenses").status_code == 404
+
+
+def test_invoice_cycle_for_month_uses_due_date(client: TestClient):
+    card_id = _create_card(client)
+    client.put(
+        f"/credit-cards/{card_id}/settings", json={"closing_day": 15, "due_day": 23}
+    )
+
+    res = client.get(
+        f"/credit-cards/{card_id}/invoice-cycle", params={"year": 2026, "month": 12}
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["cycle_start"] == "2026-11-16"
+    assert body["cycle_end"] == "2026-12-15"
+    assert body["due_date"] == "2026-12-23"
+
+    # Vencimento no mês seguinte ao fechamento (fecha 28, vence 5).
+    client.put(
+        f"/credit-cards/{card_id}/settings", json={"closing_day": 28, "due_day": 5}
+    )
+    body = client.get(
+        f"/credit-cards/{card_id}/invoice-cycle", params={"year": 2027, "month": 1}
+    ).json()
+    assert (body["cycle_start"], body["cycle_end"], body["due_date"]) == (
+        "2026-11-29",
+        "2026-12-28",
+        "2027-01-05",
+    )
+
+
+def test_invoice_cycle_without_due_day_uses_closing_month(client: TestClient):
+    card_id = _create_card(client)
+    client.put(f"/credit-cards/{card_id}/settings", json={"closing_day": 10})
+    body = client.get(
+        f"/credit-cards/{card_id}/invoice-cycle", params={"year": 2026, "month": 3}
+    ).json()
+    assert (body["cycle_start"], body["cycle_end"], body["due_date"]) == (
+        "2026-02-11",
+        "2026-03-10",
+        None,
+    )
+
+
+def test_invoice_cycle_requires_boundary_day(client: TestClient):
+    card_id = _create_card(client)
+    res = client.get(
+        f"/credit-cards/{card_id}/invoice-cycle", params={"year": 2026, "month": 3}
+    )
+    assert res.status_code == 400

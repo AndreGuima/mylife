@@ -168,17 +168,6 @@ export default function Expenses() {
       );
   }, []);
 
-  const monthTotal = useMemo(() => {
-    const now = new Date();
-    return expenses.reduce((acc, item) => {
-      const launchDate = new Date(item.launch_date);
-      const isSameMonth =
-        launchDate.getMonth() === now.getMonth() &&
-        launchDate.getFullYear() === now.getFullYear();
-      return isSameMonth ? acc + Number(item.value || 0) : acc;
-    }, 0);
-  }, [expenses]);
-
   const filteredExpenses = useMemo(() => {
     const normalizedQuery = launchFilters.query.trim().toLowerCase();
 
@@ -685,7 +674,7 @@ export default function Expenses() {
         Registre despesas e acompanhe sua execução mensal.
       </p>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Link
           to="/finances/expenses/recurring"
           className="themed-card themed-border border rounded-xl p-5 hover:shadow-md transition block"
@@ -698,12 +687,6 @@ export default function Expenses() {
             Contas fixas mensais (ex.: condomínio)
           </p>
         </Link>
-
-        <div className="themed-card themed-border border rounded-xl p-5">
-          <h2 className="font-semibold mb-1">Despesas do Mês</h2>
-          <p className="text-2xl font-bold">{formatCurrency(monthTotal)}</p>
-          <p className="themed-muted text-sm mt-1">Total lançado no período</p>
-        </div>
 
         <Link
           to="/finances/expenses/credit-card-settings"

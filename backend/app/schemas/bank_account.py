@@ -67,6 +67,7 @@ class BankAccountStatementRead(BaseModel):
 class PatrimonySnapshotRead(BaseModel):
     class AccountSnapshotRead(BaseModel):
         bank_account_id: int | None = None
+        investment_type_id: int | None = None
         account_name: str
         total_value: Decimal
 

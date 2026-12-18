@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import PieDonutChart from "../components/charts/PieDonutChart";
 import bankAccountsService from "../services/bankAccountsService";
+import investmentsService from "../services/investmentsService";
+import investmentTypesService from "../services/investmentTypesService";
+import { buildInvestmentTypeAccounts } from "../utils/investmentPatrimony";
 import { notify } from "../core/toast";
 import { getApiErrorMessage } from "../core/apiError";
 import { describeArc } from "../utils/charts/pieMath";
@@ -108,15 +111,43 @@ function computeAxisValues(minValue, maxValue, tickCount) {
   return { yMin, yMax, yValues };
 }
 
-function buildSeriesFromSnapshots(snapshots, currentAccounts = []) {
-  const currentNameById = new Map(
-    (currentAccounts || [])
+const INVESTMENT_LABEL_PREFIX = "Investimentos: ";
+
+// Linhas do snapshot: conta bancária (bank_account_id) ou conta dinâmica de
+// um tipo de investimento (investment_type_id).
+function getSnapshotRowKey(row) {
+  const label = String(row.account_name || "").trim() || "Conta sem nome";
+  if (row.investment_type_id != null) return `type:${row.investment_type_id}`;
+  if (row.bank_account_id != null) return `id:${row.bank_account_id}`;
+  return `name:${label}`;
+}
+
+function getSnapshotRowLabel(row) {
+  const label = String(row.account_name || "").trim() || "Conta sem nome";
+  return row.investment_type_id != null
+    ? `${INVESTMENT_LABEL_PREFIX}${label}`
+    : label;
+}
+
+function buildSeriesFromSnapshots(
+  snapshots,
+  currentAccounts = [],
+  currentInvestmentTypes = [],
+) {
+  const currentNameByKey = new Map([
+    ...(currentAccounts || [])
       .filter((account) => account?.id != null)
       .map((account) => [
-        String(account.id),
+        `id:${account.id}`,
         String(account.name || "").trim(),
       ]),
-  );
+    ...(currentInvestmentTypes || [])
+      .filter((type) => type?.id != null && String(type.name || "").trim())
+      .map((type) => [
+        `type:${type.id}`,
+        `${INVESTMENT_LABEL_PREFIX}${String(type.name).trim()}`,
+      ]),
+  ]);
   const latestByDate = new Map();
 
   (snapshots || []).forEach((snapshot) => {
@@ -146,12 +177,8 @@ function buildSeriesFromSnapshots(snapshots, currentAccounts = []) {
 
   points.forEach((point) => {
     point.accounts.forEach((account) => {
-      const label =
-        String(account.account_name || "").trim() || "Conta sem nome";
-      const key =
-        account.bank_account_id != null
-          ? `id:${account.bank_account_id}`
-          : `name:${label}`;
+      const label = getSnapshotRowLabel(account);
+      const key = getSnapshotRowKey(account);
 
       const existing = accountEntries.find((entry) => entry.key === key);
       if (existing) {
@@ -160,43 +187,36 @@ function buildSeriesFromSnapshots(snapshots, currentAccounts = []) {
         return;
       }
 
-      accountEntries.push({
-        key,
-        label,
-        bankAccountId: account.bank_account_id,
-      });
+      accountEntries.push({ key, label });
     });
   });
 
   accountEntries.forEach((entry) => {
-    if (entry.bankAccountId == null) return;
-    const currentName = currentNameById.get(String(entry.bankAccountId));
+    const currentName = currentNameByKey.get(entry.key);
     if (currentName) entry.label = currentName;
   });
 
   const accountSeries = accountEntries.map((entry, index) => ({
     id: `account:${entry.key}`,
+    key: entry.key,
     label: entry.label,
     color: LINE_COLORS[index % LINE_COLORS.length],
     strokeWidth: 2,
     values: points.map((point) => {
-      const account = point.accounts.find((item) => {
-        const label =
-          String(item.account_name || "").trim() || "Conta sem nome";
-        const key =
-          item.bank_account_id != null
-            ? `id:${item.bank_account_id}`
-            : `name:${label}`;
-        return key === entry.key;
-      });
+      const account = point.accounts.find(
+        (item) => getSnapshotRowKey(item) === entry.key,
+      );
 
       if (account) return Number(account.total_value || 0);
       return point.hasBreakdown ? 0 : null;
     }),
   }));
 
-  // Hide accounts that never had a non-zero value in the period.
+  // Só contas que existem hoje (bancárias atuais e tipos de investimento com
+  // ativos) e que tiveram algum valor no período. Contas removidas continuam
+  // somando no "Tudo", que vem do total de cada snapshot.
   const visibleAccountSeries = accountSeries
+    .filter((series) => currentNameByKey.has(series.key))
     .filter((series) =>
       series.values.some((value) => value != null && value !== 0),
     )
@@ -221,6 +241,7 @@ function buildAccountPieSlices(accounts) {
     .map((account) => ({
       id: account.id,
       name: String(account.name || "").trim() || "Conta sem nome",
+      isInvestment: Boolean(account.isInvestment),
       total: Number(account.total_value || 0),
     }))
     .filter((account) => account.total > 0)
@@ -242,7 +263,9 @@ function buildAccountPieSlices(accounts) {
     const endAngle = startAngle + angle;
     const slice = {
       id: `account-${account.id}`,
-      label: account.name,
+      label: account.isInvestment
+        ? `${INVESTMENT_LABEL_PREFIX}${account.name}`
+        : account.name,
       total: account.total,
       count: 1,
       percentage,
@@ -411,7 +434,8 @@ function PatrimonyAccountsPieCard({ accounts }) {
         Distribuição Atual por Conta
       </h2>
       <p className="themed-muted text-sm mb-4">
-        Composição do patrimônio atual considerando o saldo de cada conta.
+        Composição do patrimônio atual considerando o saldo de cada conta e o
+        valor de mercado de cada tipo de investimento.
       </p>
       {slices.length === 0 ? (
         <p className="themed-muted text-sm">
@@ -433,6 +457,8 @@ function PatrimonyAccountsPieCard({ accounts }) {
 
 export default function PatrimonyDashboards() {
   const [accounts, setAccounts] = useState([]);
+  const [investments, setInvestments] = useState([]);
+  const [investmentTypes, setInvestmentTypes] = useState([]);
   const [snapshots, setSnapshots] = useState([]);
   const [periodDays, setPeriodDays] = useState(365);
   const [selectedAccountIds, setSelectedAccountIds] = useState(null);
@@ -449,7 +475,21 @@ export default function PatrimonyDashboards() {
       }
     }
 
+    async function loadInvestments() {
+      try {
+        const [investmentsData, typesData] = await Promise.all([
+          investmentsService.list(),
+          investmentTypesService.list(),
+        ]);
+        setInvestments(Array.isArray(investmentsData) ? investmentsData : []);
+        setInvestmentTypes(Array.isArray(typesData) ? typesData : []);
+      } catch (err) {
+        notify.error(getApiErrorMessage(err, "Erro ao carregar investimentos"));
+      }
+    }
+
     loadAccounts();
+    loadInvestments();
   }, []);
 
   useEffect(() => {
@@ -468,9 +508,32 @@ export default function PatrimonyDashboards() {
     loadData();
   }, [periodDays]);
 
+  const investmentAccounts = useMemo(
+    () => buildInvestmentTypeAccounts(investments, investmentTypes),
+    [investments, investmentTypes],
+  );
   const chart = useMemo(
-    () => buildSeriesFromSnapshots(snapshots, accounts),
-    [snapshots, accounts],
+    () =>
+      buildSeriesFromSnapshots(
+        snapshots,
+        accounts,
+        // Tipos com ativos hoje (as "contas dinâmicas" atuais).
+        investmentAccounts.map((account) => ({
+          id: account.investment_type_id,
+          name: account.name,
+        })),
+      ),
+    [snapshots, accounts, investmentAccounts],
+  );
+  const pieAccounts = useMemo(
+    () => [
+      ...accounts,
+      ...investmentAccounts.map((account) => ({
+        ...account,
+        isInvestment: true,
+      })),
+    ],
+    [accounts, investmentAccounts],
   );
   const selectableSeries = useMemo(
     () => [chart.totalSeries, ...chart.accountSeries],
@@ -626,8 +689,9 @@ export default function PatrimonyDashboards() {
           Evolução das Contas ao Longo do Tempo
         </h2>
         <p className="themed-muted text-sm mb-4">
-          Evolução individual das contas com base nos snapshots salvos nas
-          alterações. O patrimônio total e sua variação aparecem acima.
+          Evolução individual das contas e dos tipos de investimento com base
+          nos snapshots salvos nas alterações e na sincronização de cotações. O
+          patrimônio total e sua variação aparecem acima.
         </p>
         <div className="flex flex-wrap gap-2 mb-4">
           {PERIOD_OPTIONS.map((option) => {
@@ -740,7 +804,7 @@ export default function PatrimonyDashboards() {
         )}
       </div>
 
-      <PatrimonyAccountsPieCard accounts={accounts} />
+      <PatrimonyAccountsPieCard accounts={pieAccounts} />
     </div>
   );
 }

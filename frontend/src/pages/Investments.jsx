@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import investmentsService from "../services/investmentsService";
+import investmentTypesService from "../services/investmentTypesService";
 import { confirm, notify } from "../core/toast";
 import { normalizeInvestmentSector } from "../constants/investmentSectors";
 import InvestmentSummary from "./investments/components/InvestmentSummary";
@@ -36,9 +37,15 @@ function escapeCsvCell(value) {
   return text;
 }
 
-function getInitialForm() {
+function getDefaultTypeId(types) {
+  const list = Array.isArray(types) ? types : [];
+  const preferred = list.find((type) => type.code === "stock") || list[0];
+  return preferred ? String(preferred.id) : "";
+}
+
+function getInitialForm(types = []) {
   return {
-    assetType: "stock",
+    investmentTypeId: getDefaultTypeId(types),
     sector: "",
     ticker: "",
     name: "",
@@ -47,9 +54,11 @@ function getInitialForm() {
   };
 }
 
-function getAssetTypeLabel(type) {
-  if (type === "fii") return "FII";
-  return "Ação";
+function getAssetTypeLabel(item) {
+  if (item.investment_type_name) return item.investment_type_name;
+  if (item.asset_type === "fii") return "FII";
+  if (item.asset_type === "stock") return "Ação";
+  return item.asset_type || "-";
 }
 
 function formatIntegerQuantity(value) {
@@ -85,6 +94,7 @@ const SORT_MAP = {
 export default function Investments() {
   const PAGE_SIZE = 10;
   const [investments, setInvestments] = useState([]);
+  const [investmentTypes, setInvestmentTypes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [removingId, setRemovingId] = useState(null);
@@ -95,11 +105,17 @@ export default function Investments() {
     direction: "asc",
   });
 
-  const [form, setForm] = useState(getInitialForm);
-  const [filters, setFilters] = useState({
+  const [form, setForm] = useState(() => getInitialForm());
+  const [searchParams] = useSearchParams();
+  const [filters, setFilters] = useState(() => ({
     query: "",
-    assetType: "",
-  });
+    investmentTypeId: searchParams.get("tipo") || "",
+  }));
+
+  const typeCodeById = useMemo(
+    () => new Map(investmentTypes.map((type) => [String(type.id), type.code])),
+    [investmentTypes],
+  );
 
   const normalizedInvestments = useMemo(
     () =>
@@ -119,11 +135,30 @@ export default function Investments() {
           invested,
           current,
           result,
-          assetTypeLabel: getAssetTypeLabel(item.asset_type),
+          assetTypeLabel: getAssetTypeLabel(item),
         };
       }),
     [investments],
   );
+
+  useEffect(() => {
+    async function loadTypes() {
+      try {
+        const data = await investmentTypesService.list();
+        const types = Array.isArray(data) ? data : [];
+        setInvestmentTypes(types);
+        setForm((prev) =>
+          prev.investmentTypeId
+            ? prev
+            : { ...prev, investmentTypeId: getDefaultTypeId(types) },
+        );
+      } catch {
+        notify.error("Erro ao carregar tipos de investimento");
+      }
+    }
+
+    loadTypes();
+  }, []);
 
   useEffect(() => {
     async function loadData() {
@@ -201,8 +236,8 @@ export default function Investments() {
     const normalizedQuery = filters.query.trim().toLowerCase();
 
     return normalizedInvestments.filter((item) => {
-      const matchesType = filters.assetType
-        ? item.asset_type === filters.assetType
+      const matchesType = filters.investmentTypeId
+        ? String(item.investment_type_id) === filters.investmentTypeId
         : true;
 
       const matchesQuery = normalizedQuery
@@ -340,14 +375,14 @@ export default function Investments() {
   }
 
   function resetForm() {
-    setForm(getInitialForm());
+    setForm(getInitialForm(investmentTypes));
     setEditingId(null);
   }
 
   function startEditing(item) {
     setEditingId(item.id);
     setForm({
-      assetType: item.asset_type || "stock",
+      investmentTypeId: String(item.investment_type_id || ""),
       sector: normalizeInvestmentSector(item.asset_type, item.sector),
       ticker: String(item.ticker || ""),
       name: String(item.name || ""),
@@ -362,6 +397,11 @@ export default function Investments() {
     const quantity = Number(form.quantity);
     const averagePrice = Number(form.averagePrice);
     const ticker = form.ticker.trim().toUpperCase();
+
+    if (!form.investmentTypeId) {
+      notify.error("Selecione o tipo de investimento");
+      return;
+    }
 
     if (!ticker) {
       notify.error("Informe o ticker do ativo");
@@ -379,8 +419,11 @@ export default function Investments() {
     }
 
     const payload = {
-      asset_type: form.assetType,
-      sector: normalizeInvestmentSector(form.assetType, form.sector),
+      investment_type_id: Number(form.investmentTypeId),
+      sector: normalizeInvestmentSector(
+        typeCodeById.get(form.investmentTypeId),
+        form.sector,
+      ),
       ticker,
       name: form.name,
       quantity,
@@ -444,7 +487,7 @@ export default function Investments() {
       </div>
 
       <p className="themed-muted mb-6">
-        Cadastre suas ações e FIIs para acompanhar posição e rentabilidade.
+        Cadastre seus ativos para acompanhar posição e rentabilidade.
       </p>
 
       <InvestmentSummary
@@ -457,6 +500,8 @@ export default function Investments() {
         editingId={editingId}
         form={form}
         setForm={setForm}
+        investmentTypes={investmentTypes}
+        typeCodeById={typeCodeById}
         saving={saving}
         onSubmit={handleSubmit}
         onCancelEdit={resetForm}
@@ -465,6 +510,7 @@ export default function Investments() {
       <InvestmentFilters
         filters={filters}
         setFilters={setFiltersAndResetPage}
+        investmentTypes={investmentTypes}
         onExportCsv={handleExportCsv}
       />
 

@@ -1,24 +1,64 @@
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from core.formatting import format_brl
 from models.bank_account import BankAccount
+from models.investment import Investment
 from models.patrimony_snapshot import PatrimonySnapshot
 from models.patrimony_snapshot_account import PatrimonySnapshotAccount
 from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
 ZERO = Decimal("0.00")
+CENTS = Decimal("0.01")
 
 
-def _build_breakdown_signature(accounts):
+@dataclass(frozen=True)
+class InvestmentTypeTotal:
+    investment_type_id: int
+    name: str
+    total_value: Decimal
+
+
+def _investment_market_value(item: Investment) -> Decimal:
+    # Sem cotação sincronizada, usa o preço médio para não zerar o patrimônio
+    # (mesma regra da tela de Patrimônio).
+    price = item.current_price
+    if price is None:
+        price = item.average_price
+    return Decimal(item.quantity or 0) * Decimal(price or 0)
+
+
+def get_investment_type_totals(db: Session, user_id: int) -> list[InvestmentTypeTotal]:
+    """Valor de mercado da carteira agrupado por tipo de investimento."""
+    investments = (
+        db.query(Investment)
+        .filter(Investment.user_id == user_id)
+        .order_by(Investment.investment_type_id.asc(), Investment.id.asc())
+        .all()
+    )
+    totals: dict[int, Decimal] = {}
+    names: dict[int, str] = {}
+    for item in investments:
+        type_id = item.investment_type_id
+        totals[type_id] = totals.get(type_id, ZERO) + _investment_market_value(item)
+        names[type_id] = item.investment_type.name if item.investment_type else ""
+
     return [
-        (
-            account.id,
-            account.total_value or ZERO,
+        InvestmentTypeTotal(
+            investment_type_id=type_id,
+            name=names[type_id] or "Investimentos",
+            total_value=value.quantize(CENTS, rounding=ROUND_HALF_UP),
         )
-        for account in sorted(accounts, key=lambda acc: acc.id)
+        for type_id, value in sorted(totals.items())
     ]
+
+
+def _signature_key(bank_account_id: int | None, investment_type_id: int | None):
+    if investment_type_id is not None:
+        return ("investment_type", investment_type_id)
+    return ("bank_account", bank_account_id or 0)
 
 
 def capture_patrimony_snapshot(db: Session, user_id: int) -> None:
@@ -28,12 +68,22 @@ def capture_patrimony_snapshot(db: Session, user_id: int) -> None:
         .order_by(BankAccount.id.asc())
         .all()
     )
+    investment_totals = get_investment_type_totals(db, user_id)
 
     total = sum(
         ((account.total_value or ZERO) for account in accounts),
         start=ZERO,
+    ) + sum((item.total_value for item in investment_totals), start=ZERO)
+    current_signature = sorted(
+        [
+            (_signature_key(account.id, None), account.total_value or ZERO)
+            for account in accounts
+        ]
+        + [
+            (_signature_key(None, item.investment_type_id), item.total_value)
+            for item in investment_totals
+        ]
     )
-    current_signature = _build_breakdown_signature(accounts)
     last_snapshot = (
         db.query(PatrimonySnapshot)
         .options(selectinload(PatrimonySnapshot.accounts))
@@ -42,16 +92,13 @@ def capture_patrimony_snapshot(db: Session, user_id: int) -> None:
         .first()
     )
     if last_snapshot:
-        last_signature = [
+        last_signature = sorted(
             (
-                account.bank_account_id,
-                account.total_value or ZERO,
+                _signature_key(row.bank_account_id, row.investment_type_id),
+                row.total_value or ZERO,
             )
-            for account in sorted(
-                last_snapshot.accounts,
-                key=lambda item: item.bank_account_id or 0,
-            )
-        ]
+            for row in last_snapshot.accounts
+        )
         if last_snapshot.total_value == total and last_signature == current_signature:
             return
 
@@ -72,7 +119,29 @@ def capture_patrimony_snapshot(db: Session, user_id: int) -> None:
             )
             for account in accounts
         ]
+        + [
+            PatrimonySnapshotAccount(
+                investment_type_id=item.investment_type_id,
+                account_name=item.name[:120],
+                total_value=item.total_value,
+            )
+            for item in investment_totals
+        ]
     )
+
+
+def capture_patrimony_snapshots_for_investors(db: Session) -> int:
+    """Snapshot para cada usuário com investimentos (após sync de cotações)."""
+    user_ids = [
+        user_id
+        for (user_id,) in db.query(Investment.user_id)
+        .distinct()
+        .order_by(Investment.user_id.asc())
+        .all()
+    ]
+    for user_id in user_ids:
+        capture_patrimony_snapshot(db, user_id)
+    return len(user_ids)
 
 
 def _previous_month_range(now: datetime) -> tuple[datetime, datetime]:
@@ -131,7 +200,11 @@ def get_current_patrimony_total(db: Session, user_id: int) -> Decimal:
         .filter(BankAccount.user_id == user_id)
         .scalar()
     )
-    return Decimal(total or ZERO)
+    investments_total = sum(
+        (item.total_value for item in get_investment_type_totals(db, user_id)),
+        start=ZERO,
+    )
+    return Decimal(total or ZERO) + investments_total
 
 
 def get_previous_month_patrimony_total(

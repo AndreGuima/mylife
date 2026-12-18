@@ -28,6 +28,14 @@ const creditCardsService = {
   getCycleDashboard(id, params = {}) {
     return api.get(`/credit-cards/${id}/cycle-dashboard`, { params });
   },
+
+  getInvoiceCycle(id, params = {}) {
+    return api.get(`/credit-cards/${id}/invoice-cycle`, { params });
+  },
+
+  getCycleExpenses(id, params = {}) {
+    return api.get(`/credit-cards/${id}/cycle-expenses`, { params });
+  },
 };
 
 export default creditCardsService;

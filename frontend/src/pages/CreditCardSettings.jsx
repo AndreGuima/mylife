@@ -4,6 +4,7 @@ import creditCardsService from "../services/creditCardsService";
 import { notify } from "../core/toast";
 import { getApiErrorMessage } from "../core/apiError";
 import PlannedVsActualChart from "../components/charts/PlannedVsActualChart";
+import CycleExpensesCard from "./creditCardSettings/CycleExpensesCard";
 
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
@@ -47,6 +48,9 @@ export default function CreditCardSettings() {
   const [savedBoundaryDay, setSavedBoundaryDay] = useState(null);
   const [dashboard, setDashboard] = useState(null);
   const [loadingDashboard, setLoadingDashboard] = useState(false);
+  const [showCycleExpenses, setShowCycleExpenses] = useState(false);
+  const [cycleExpenses, setCycleExpenses] = useState(null);
+  const [loadingCycleExpenses, setLoadingCycleExpenses] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -83,8 +87,45 @@ export default function CreditCardSettings() {
     }
   }, []);
 
+  // Lista do "Gasto no ciclo": acompanha o ciclo exibido enquanto aberta.
+  const dashboardCardId = dashboard?.credit_card_id;
+  const dashboardReference = dashboard?.reference_date;
+  const dashboardCycleStart = dashboard?.cycle_start;
+  useEffect(() => {
+    setCycleExpenses(null);
+    if (!showCycleExpenses || !dashboardCardId) return undefined;
+
+    let active = true;
+    setLoadingCycleExpenses(true);
+    creditCardsService
+      .getCycleExpenses(dashboardCardId, {
+        reference_date: dashboardReference,
+      })
+      .then((data) => {
+        if (active) setCycleExpenses(data);
+      })
+      .catch((err) => {
+        if (active)
+          notify.error(
+            getApiErrorMessage(err, "Erro ao carregar gastos do ciclo"),
+          );
+      })
+      .finally(() => {
+        if (active) setLoadingCycleExpenses(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    showCycleExpenses,
+    dashboardCardId,
+    dashboardReference,
+    dashboardCycleStart,
+  ]);
+
   useEffect(() => {
     setDashboard(null);
+    setShowCycleExpenses(false);
     if (!selectedCardId) {
       setDueDay("");
       setClosingDay("");
@@ -296,6 +337,7 @@ export default function CreditCardSettings() {
               value={closingDay}
               disabled={!selectedCardId || loadingSettings}
               onChange={(event) => setClosingDay(event.target.value)}
+              aria-describedby="closing-day-help"
             >
               <option value="">Não definido</option>
               {DAYS.map((day) => (
@@ -304,6 +346,15 @@ export default function CreditCardSettings() {
                 </option>
               ))}
             </select>
+            <span id="closing-day-help" className="text-xs themed-muted">
+              {closingDay
+                ? `Último dia de compras da fatura: compras até o dia ${closingDay} entram nela; a partir do dia ${
+                    Number(closingDay) === 31 ? 1 : Number(closingDay) + 1
+                  } vão para a próxima.`
+                : "Último dia de compras da fatura: compras no dia seguinte vão para a próxima."}{" "}
+              Se o seu banco joga para a próxima fatura as compras feitas no
+              próprio dia do fechamento, escolha o dia anterior.
+            </span>
           </label>
         </div>
         {selectedCardId && !loadingSettings && !closingDay && dueDay && (
@@ -472,12 +523,30 @@ export default function CreditCardSettings() {
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-                <div className="themed-border border rounded-lg p-4">
+                <button
+                  type="button"
+                  onClick={() => setShowCycleExpenses((prev) => !prev)}
+                  aria-expanded={showCycleExpenses}
+                  aria-controls="cycle-expenses-card"
+                  title={
+                    showCycleExpenses
+                      ? "Ocultar lançamentos do ciclo"
+                      : "Ver lançamentos do ciclo"
+                  }
+                  className={`themed-border border rounded-lg p-4 text-left transition hover:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                    showCycleExpenses ? "border-blue-500 bg-blue-500/10" : ""
+                  }`}
+                >
                   <p className="text-sm themed-muted">Gasto no ciclo</p>
                   <p className="text-2xl font-bold">
                     {formatCurrency(dashboard.total_actual)}
                   </p>
-                </div>
+                  <p className="text-sm themed-link mt-1">
+                    {showCycleExpenses
+                      ? "Ocultar lançamentos ▴"
+                      : "Ver lançamentos ▾"}
+                  </p>
+                </button>
                 <div className="themed-border border rounded-lg p-4">
                   <p className="text-sm themed-muted">
                     {isCurrentCycle
@@ -512,6 +581,17 @@ export default function CreditCardSettings() {
                   )}
                 </div>
               </div>
+
+              {showCycleExpenses && (
+                <CycleExpensesCard
+                  data={cycleExpenses}
+                  loading={loadingCycleExpenses}
+                  today={isCurrentCycle ? today : null}
+                  formatCurrency={formatCurrency}
+                  formatDate={formatDate}
+                  onClose={() => setShowCycleExpenses(false)}
+                />
+              )}
 
               {!hasPlanned && (
                 <p className="themed-muted text-sm mb-3">

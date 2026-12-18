@@ -18,6 +18,10 @@ class PatrimonySnapshotAccount(Base):
         index=True,
     )
     bank_account_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Preenchido nas linhas de "conta dinâmica" (total de um tipo de
+    # investimento). Sem FK, como bank_account_id: o histórico sobrevive à
+    # remoção do tipo.
+    investment_type_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     account_name: Mapped[str] = mapped_column(String(120), nullable=False)
     total_value: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
 

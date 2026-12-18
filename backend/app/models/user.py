@@ -68,6 +68,9 @@ class User(Base):
     investments: Mapped[List["Investment"]] = relationship(
         "Investment", back_populates="user", cascade="all, delete-orphan"
     )
+    investment_types: Mapped[List["InvestmentType"]] = relationship(
+        "InvestmentType", back_populates="user", cascade="all, delete-orphan"
+    )
     expense_categories: Mapped[List["ExpenseCategory"]] = relationship(
         "ExpenseCategory", back_populates="user", cascade="all, delete-orphan"
     )
@@ -96,6 +99,7 @@ from models.idempotency_key import IdempotencyKey  # noqa: E402,F401
 from models.investment import Investment  # noqa: E402,F401
 from models.investment_contribution import InvestmentContribution  # noqa: E402,F401
 from models.investment_income import InvestmentIncome  # noqa: E402,F401
+from models.investment_type import InvestmentType  # noqa: E402,F401
 from models.note import Note  # noqa: E402,F401
 from models.patrimony_snapshot import PatrimonySnapshot  # noqa: E402,F401
 from models.patrimony_snapshot_account import (  # noqa: E402,F401

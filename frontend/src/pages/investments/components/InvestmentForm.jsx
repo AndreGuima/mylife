@@ -1,60 +1,93 @@
+import { Link } from "react-router-dom";
 import {
-  INVESTMENT_SECTORS_BY_ASSET_TYPE,
+  getInvestmentSectorOptions,
   normalizeInvestmentSector,
 } from "../../../constants/investmentSectors";
-
-function getSectorOptions(assetType) {
-  return INVESTMENT_SECTORS_BY_ASSET_TYPE[assetType] || [];
-}
 
 export default function InvestmentForm({
   editingId,
   form,
   setForm,
+  investmentTypes = [],
+  typeCodeById = new Map(),
   saving,
   onSubmit,
   onCancelEdit,
 }) {
+  const selectedTypeCode = typeCodeById.get(form.investmentTypeId);
+  const sectorOptions = getInvestmentSectorOptions(selectedTypeCode);
+
   return (
     <form
       onSubmit={onSubmit}
       className="themed-card themed-border border rounded-xl p-5 mb-6"
     >
-      <h2 className="text-xl font-semibold mb-4">
-        {editingId ? "Editar investimento" : "Novo investimento"}
-      </h2>
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <h2 className="text-xl font-semibold">
+          {editingId ? "Editar investimento" : "Novo investimento"}
+        </h2>
+        <Link
+          to="/finances/investments/types"
+          className="themed-link hover:underline text-sm"
+        >
+          Gerenciar tipos
+        </Link>
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-8 gap-3">
         <select
           className="themed-input rounded px-3 py-2"
-          value={form.assetType}
+          value={form.investmentTypeId}
+          aria-label="Tipo de investimento"
           onChange={(e) => {
-            const nextAssetType = e.target.value;
+            const nextTypeId = e.target.value;
             setForm((prev) => ({
               ...prev,
-              assetType: nextAssetType,
-              sector: normalizeInvestmentSector(nextAssetType, prev.sector),
+              investmentTypeId: nextTypeId,
+              sector: normalizeInvestmentSector(
+                typeCodeById.get(nextTypeId),
+                prev.sector,
+              ),
             }));
           }}
         >
-          <option value="stock">Ação</option>
-          <option value="fii">FII</option>
-        </select>
-
-        <select
-          className="themed-input rounded px-3 py-2"
-          value={form.sector}
-          onChange={(e) =>
-            setForm((prev) => ({ ...prev, sector: e.target.value }))
-          }
-        >
-          <option value="">Setor (opcional)</option>
-          {getSectorOptions(form.assetType).map((sector) => (
-            <option key={sector} value={sector}>
-              {sector}
+          {investmentTypes.length === 0 && <option value="">Tipo</option>}
+          {investmentTypes.map((type) => (
+            <option key={type.id} value={String(type.id)}>
+              {type.name}
             </option>
           ))}
         </select>
+
+        {sectorOptions.length > 0 ? (
+          <select
+            className="themed-input rounded px-3 py-2"
+            value={form.sector}
+            aria-label="Setor"
+            onChange={(e) =>
+              setForm((prev) => ({ ...prev, sector: e.target.value }))
+            }
+          >
+            <option value="">Setor (opcional)</option>
+            {sectorOptions.map((sector) => (
+              <option key={sector} value={sector}>
+                {sector}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            type="text"
+            maxLength={120}
+            className="themed-input rounded px-3 py-2"
+            placeholder="Setor (opcional)"
+            aria-label="Setor"
+            value={form.sector}
+            onChange={(e) =>
+              setForm((prev) => ({ ...prev, sector: e.target.value }))
+            }
+          />
+        )}
 
         <input
           type="text"

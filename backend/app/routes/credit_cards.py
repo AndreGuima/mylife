@@ -11,6 +11,9 @@ from schemas.credit_card import (
     CreditCardCreate,
     CreditCardCycleDashboardRead,
     CreditCardCycleDayPoint,
+    CreditCardCycleExpenseRead,
+    CreditCardCycleExpensesRead,
+    CreditCardInvoiceCycleRead,
     CreditCardRead,
     CreditCardSettingsRead,
     CreditCardSettingsUpdate,
@@ -25,6 +28,8 @@ from services.credit_card_cycle import (
 )
 from services.credit_card_cycle_summary import (
     cycle_due_date,
+    invoice_cycle_for_month,
+    load_cycle_expenses,
     load_daily_totals,
     load_limits,
 )
@@ -195,6 +200,79 @@ def update_credit_card_settings(
     return _to_settings_response(card, load_limits(db, card.id))
 
 
+def _resolve_cycle(card: CreditCard, reference: date) -> tuple[date, date]:
+    # The cycle ends on the closing day; without it, fall back to the due day.
+    boundary_day = card.closing_day or card.due_day
+    if boundary_day is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Defina o dia de fechamento do cartão para ver o ciclo",
+        )
+    return compute_cycle(boundary_day, reference)
+
+
+@router.get("/{card_id}/invoice-cycle", response_model=CreditCardInvoiceCycleRead)
+def get_credit_card_invoice_cycle(
+    card_id: int,
+    year: int = Query(ge=2000, le=2100),
+    month: int = Query(ge=1, le=12),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Ciclo de compras da fatura que vence no mês informado."""
+    card = _get_user_card_or_404(db, user.id, card_id)
+    cycle = invoice_cycle_for_month(card, year, month)
+    if cycle is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Defina o dia de fechamento do cartão para ver o ciclo",
+        )
+    cycle_start, cycle_end, due_date = cycle
+    return CreditCardInvoiceCycleRead(
+        credit_card_id=card.id,
+        year=year,
+        month=month,
+        cycle_start=cycle_start,
+        cycle_end=cycle_end,
+        due_date=due_date,
+    )
+
+
+@router.get("/{card_id}/cycle-expenses", response_model=CreditCardCycleExpensesRead)
+def get_credit_card_cycle_expenses(
+    card_id: int,
+    reference_date: date | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Lançamentos que compõem o "Gasto no ciclo" do cycle-dashboard."""
+    card = _get_user_card_or_404(db, user.id, card_id)
+    cycle_start, cycle_end = _resolve_cycle(card, reference_date or date.today())
+    expenses = load_cycle_expenses(db, user.id, card.id, cycle_start, cycle_end)
+
+    return CreditCardCycleExpensesRead(
+        credit_card_id=card.id,
+        cycle_start=cycle_start,
+        cycle_end=cycle_end,
+        total=sum((item.value for item in expenses), start=Decimal("0")),
+        items=[
+            CreditCardCycleExpenseRead(
+                id=item.id,
+                launch_date=item.launch_date,
+                description=item.description,
+                value=item.value,
+                expense_category_id=item.expense_category_id,
+                expense_category_name=(
+                    item.expense_category.name if item.expense_category else ""
+                ),
+                recurring_expense_id=item.recurring_expense_id,
+                invoice_paid_at=item.invoice_paid_at,
+            )
+            for item in expenses
+        ],
+    )
+
+
 @router.get("/{card_id}/cycle-dashboard", response_model=CreditCardCycleDashboardRead)
 def get_credit_card_cycle_dashboard(
     card_id: int,
@@ -203,16 +281,8 @@ def get_credit_card_cycle_dashboard(
     user: User = Depends(get_current_user),
 ):
     card = _get_user_card_or_404(db, user.id, card_id)
-    # The cycle ends on the closing day; without it, fall back to the due day.
-    boundary_day = card.closing_day or card.due_day
-    if boundary_day is None:
-        raise HTTPException(
-            status_code=400,
-            detail="Defina o dia de fechamento do cartão para ver o ciclo",
-        )
-
     reference = reference_date or date.today()
-    cycle_start, cycle_end = compute_cycle(boundary_day, reference)
+    cycle_start, cycle_end = _resolve_cycle(card, reference)
     due_date = cycle_due_date(card, cycle_end)
     daily_totals = load_daily_totals(db, user.id, card.id, cycle_start, cycle_end)
 

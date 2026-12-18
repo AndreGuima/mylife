@@ -221,6 +221,7 @@ def test_patrimony_snapshots_are_created_and_listed(client: TestClient):
     assert snapshots[-1]["accounts"] == [
         {
             "bank_account_id": account_id,
+            "investment_type_id": None,
             "account_name": "Conta Snapshot",
             "total_value": "250.00",
         }
@@ -267,11 +268,13 @@ def test_patrimony_snapshots_include_multiple_accounts_breakdown(client: TestCli
     assert latest["accounts"] == [
         {
             "bank_account_id": first_res.json()["id"],
+            "investment_type_id": None,
             "account_name": "Conta Corrente",
             "total_value": "100.00",
         },
         {
             "bank_account_id": second_res.json()["id"],
+            "investment_type_id": None,
             "account_name": "Reserva",
             "total_value": "50.00",
         },
@@ -470,3 +473,36 @@ def test_transfer_between_bank_accounts_requires_different_accounts(client: Test
         transfer_res.json()["detail"]
         == "Selecione contas diferentes para a transferência"
     )
+
+
+def test_delete_bank_account_with_transfers(client: TestClient, db_session):
+    origin_res = client.post(
+        "/bank-accounts", json={"name": "Origem", "total_value": "1000.00"}
+    )
+    destination_res = client.post(
+        "/bank-accounts", json={"name": "Destino", "total_value": "0.00"}
+    )
+    assert origin_res.status_code == 201
+    assert destination_res.status_code == 201
+    origin_id = origin_res.json()["id"]
+    destination_id = destination_res.json()["id"]
+
+    transfer_res = client.post(
+        "/bank-accounts/transfer",
+        json={
+            "from_account_id": origin_id,
+            "to_account_id": destination_id,
+            "amount": "300.00",
+        },
+    )
+    assert transfer_res.status_code == 200
+
+    # Remove a conta de destino (transferência recebida) e depois a de origem.
+    assert client.delete(f"/bank-accounts/{destination_id}").status_code == 204
+    assert db_session.query(BankAccountTransfer).count() == 0
+
+    remaining = {item["id"]: item for item in client.get("/bank-accounts").json()}
+    assert destination_id not in remaining
+    assert remaining[origin_id]["total_value"] == "700.00"
+
+    assert client.delete(f"/bank-accounts/{origin_id}").status_code == 204

@@ -3,9 +3,12 @@ import { Link } from "react-router-dom";
 import { ArrowDown, ArrowUp, Eye, EyeOff } from "lucide-react";
 import bankAccountsService from "../services/bankAccountsService";
 import dreamsService from "../services/dreamsService";
+import investmentsService from "../services/investmentsService";
+import investmentTypesService from "../services/investmentTypesService";
 import { notify } from "../core/toast";
 import { getApiErrorMessage } from "../core/apiError";
 import { buildPreviousAccountValuesByLastChange } from "../utils/patrimonyComparison";
+import { buildInvestmentTypeAccounts } from "../utils/investmentPatrimony";
 
 function formatCurrencyInput(value) {
   const digits = String(value || "").replace(/\D/g, "");
@@ -26,9 +29,30 @@ function parseCurrencyInput(value) {
 
 const PATRIMONY_SHOW_VALUES_KEY = "patrimony_show_values";
 
+function formatMoney(value) {
+  return Number(value || 0).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
+
+function formatDateTime(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export default function Patrimony() {
   const [accounts, setAccounts] = useState([]);
   const [dreams, setDreams] = useState([]);
+  const [investments, setInvestments] = useState([]);
+  const [investmentTypes, setInvestmentTypes] = useState([]);
   const [snapshots, setSnapshots] = useState([]);
   const [loading, setLoading] = useState(true);
   const [updatingValueId, setUpdatingValueId] = useState(null);
@@ -55,6 +79,20 @@ export default function Patrimony() {
     }
   }
 
+  // Contas dinâmicas: falha aqui não impede a tela de mostrar as contas.
+  async function loadInvestments() {
+    try {
+      const [investmentsData, typesData] = await Promise.all([
+        investmentsService.list(),
+        investmentTypesService.list(),
+      ]);
+      setInvestments(Array.isArray(investmentsData) ? investmentsData : []);
+      setInvestmentTypes(Array.isArray(typesData) ? typesData : []);
+    } catch (err) {
+      notify.error(getApiErrorMessage(err, "Erro ao carregar investimentos"));
+    }
+  }
+
   useEffect(() => {
     async function loadData() {
       try {
@@ -64,7 +102,7 @@ export default function Patrimony() {
         ]);
         setAccounts(Array.isArray(accountsData) ? accountsData : []);
         setDreams(Array.isArray(dreamsData) ? dreamsData : []);
-        await loadSnapshots();
+        await Promise.all([loadSnapshots(), loadInvestments()]);
       } catch (err) {
         notify.error(getApiErrorMessage(err, "Erro ao carregar patrimônio"));
       } finally {
@@ -79,7 +117,7 @@ export default function Patrimony() {
     localStorage.setItem(PATRIMONY_SHOW_VALUES_KEY, String(showValues));
   }, [showValues]);
 
-  const totalPatrimony = useMemo(
+  const totalAccounts = useMemo(
     () =>
       accounts.reduce(
         (acc, account) => acc + Number(account.total_value || 0),
@@ -88,14 +126,21 @@ export default function Patrimony() {
     [accounts],
   );
 
-  const formattedTotal = useMemo(
-    () =>
-      totalPatrimony.toLocaleString("pt-BR", {
-        style: "currency",
-        currency: "BRL",
-      }),
-    [totalPatrimony],
+  const investmentAccounts = useMemo(
+    () => buildInvestmentTypeAccounts(investments, investmentTypes),
+    [investments, investmentTypes],
   );
+
+  const totalInvestments = useMemo(
+    () =>
+      investmentAccounts.reduce(
+        (acc, account) => acc + Number(account.total_value || 0),
+        0,
+      ),
+    [investmentAccounts],
+  );
+
+  const totalPatrimony = totalAccounts + totalInvestments;
 
   const maskedMoney = "R$ •••••";
 
@@ -131,6 +176,24 @@ export default function Patrimony() {
       return matchesName && matchesObjective && matchesValue;
     });
   }, [accountsWithPreviousValue, filters]);
+
+  // Contas dinâmicas não têm objetivo: somem quando esse filtro está ativo.
+  const filteredInvestmentAccounts = useMemo(() => {
+    if (filters.objectiveDreamId) return [];
+    const normalizedName = filters.name.trim().toLowerCase();
+    const minValue = parseCurrencyInput(filters.totalValue);
+
+    return investmentAccounts.filter((account) => {
+      const matchesName = normalizedName
+        ? String(account.name || "")
+            .toLowerCase()
+            .includes(normalizedName)
+        : true;
+      const matchesValue =
+        filters.totalValue !== "" ? account.total_value >= minValue : true;
+      return matchesName && matchesValue;
+    });
+  }, [investmentAccounts, filters]);
 
   function startUpdateValue(account) {
     setUpdatingValueId(account.id);
@@ -200,21 +263,40 @@ export default function Patrimony() {
         Acompanhe seus ativos, passivos e evolução patrimonial.
       </p>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+        <div className="themed-card themed-border border rounded-xl p-5">
+          <h2 className="font-semibold mb-1">Patrimônio Total</h2>
+          <p className="text-2xl font-bold">
+            {showValues ? formatMoney(totalPatrimony) : maskedMoney}
+          </p>
+          <p className="themed-muted text-sm mt-1">Contas + investimentos</p>
+        </div>
+
         <div className="themed-card themed-border border rounded-xl p-5">
           <h2 className="font-semibold mb-1">Total em Contas</h2>
           <p className="text-2xl font-bold">
-            {showValues ? formattedTotal : maskedMoney}
+            {showValues ? formatMoney(totalAccounts) : maskedMoney}
           </p>
-          <p className="themed-muted text-sm mt-1">Soma do valor total</p>
+          <p className="themed-muted text-sm mt-1">
+            {accounts.length} conta(s) cadastrada(s)
+          </p>
         </div>
 
-        <div className="themed-card themed-border border rounded-xl p-5">
-          <h2 className="font-semibold mb-1">Contas Cadastradas</h2>
-          <p className="text-2xl font-bold">{accounts.length}</p>
-          <p className="themed-muted text-sm mt-1">Quantidade de contas</p>
-        </div>
+        <Link
+          to="/finances/investments"
+          className="themed-card themed-border border rounded-xl p-5 hover:shadow-md transition block"
+        >
+          <h2 className="font-semibold mb-1">Total em Investimentos</h2>
+          <p className="text-2xl font-bold">
+            {showValues ? formatMoney(totalInvestments) : maskedMoney}
+          </p>
+          <p className="themed-muted text-sm mt-1">
+            {investmentAccounts.length} tipo(s) · valor de mercado
+          </p>
+        </Link>
+      </div>
 
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Link
           to="/dreams/goals"
           className="themed-card themed-border border rounded-xl p-5 hover:shadow-md transition block"
@@ -248,7 +330,7 @@ export default function Patrimony() {
       </div>
 
       <div className="themed-card themed-border border rounded-xl p-5 mt-6">
-        <h2 className="text-xl font-semibold mb-4">Filtrar Contas Bancárias</h2>
+        <h2 className="text-xl font-semibold mb-4">Filtrar Contas</h2>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <input
@@ -448,6 +530,112 @@ export default function Patrimony() {
                       </button>
                     </form>
                   )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="mt-8">
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2 mb-4">
+          <div>
+            <h2 className="text-xl font-semibold">Investimentos por Tipo</h2>
+            <p className="themed-muted text-sm">
+              Contas dinâmicas calculadas a partir da carteira em Investimentos
+              (quantidade × cotação atual).
+            </p>
+          </div>
+          <Link
+            to="/finances/investments/types"
+            className="themed-link hover:underline text-sm"
+          >
+            Gerenciar tipos
+          </Link>
+        </div>
+
+        {loading ? (
+          <p className="themed-muted">Carregando investimentos...</p>
+        ) : investmentAccounts.length === 0 ? (
+          <p className="themed-muted">
+            Nenhum investimento cadastrado.{" "}
+            <Link to="/finances/investments" className="themed-link underline">
+              Cadastrar investimentos
+            </Link>
+          </p>
+        ) : filteredInvestmentAccounts.length === 0 ? (
+          <p className="themed-muted">
+            {filters.objectiveDreamId
+              ? "Investimentos não são vinculados a objetivos."
+              : "Nenhum tipo de investimento encontrado para os filtros informados."}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filteredInvestmentAccounts.map((account) => {
+              const lastUpdate = formatDateTime(account.last_price_update);
+              const resultClass =
+                account.result > 0
+                  ? "text-emerald-600"
+                  : account.result < 0
+                    ? "text-rose-600"
+                    : "";
+
+              return (
+                <div
+                  key={account.id}
+                  className="themed-card themed-border border rounded-xl p-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-lg font-semibold">{account.name}</h3>
+                    <span className="text-xs rounded-full px-2 py-0.5 bg-blue-500/15 text-blue-500 whitespace-nowrap">
+                      Dinâmica
+                    </span>
+                  </div>
+                  <p className="themed-muted text-sm mt-1">
+                    {account.assets_count} ativo(s) na carteira
+                  </p>
+                  <p className="themed-muted text-sm mt-1">
+                    {lastUpdate
+                      ? `Cotação atualizada em ${lastUpdate}`
+                      : "Aguardando sincronização de cotação"}
+                    {account.unpriced_count > 0 &&
+                      ` · ${account.unpriced_count} sem cotação (usando preço médio)`}
+                  </p>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-xl font-bold mt-2 flex items-center gap-2">
+                      {showValues
+                        ? formatMoney(account.total_value)
+                        : maskedMoney}
+                      {showValues && account.result !== 0 && (
+                        <span
+                          className={`inline-flex items-center gap-1 text-sm ${resultClass}`}
+                          title={`Investido: ${formatMoney(account.invested_value)}`}
+                        >
+                          {account.result > 0 ? (
+                            <ArrowUp className="h-4 w-4" />
+                          ) : (
+                            <ArrowDown className="h-4 w-4" />
+                          )}
+                          {`${account.result > 0 ? "+" : ""}${formatMoney(account.result)}`}
+                          {account.result_percentage != null &&
+                            ` (${account.result_percentage.toLocaleString(
+                              "pt-BR",
+                              { maximumFractionDigits: 2 },
+                            )}%)`}
+                        </span>
+                      )}
+                    </p>
+
+                    <div className="mt-2 flex justify-end sm:mt-0">
+                      <Link
+                        to={`/finances/investments?tipo=${account.investment_type_id}`}
+                        className="themed-link hover:underline text-sm min-h-10 inline-flex items-center sm:px-2"
+                      >
+                        Ver investimentos
+                      </Link>
+                    </div>
+                  </div>
                 </div>
               );
             })}

@@ -1,6 +1,7 @@
 export default function InvestmentFilters({
   filters,
   setFilters,
+  investmentTypes = [],
   onExportCsv,
 }) {
   return (
@@ -20,19 +21,26 @@ export default function InvestmentFilters({
 
         <select
           className="themed-input rounded px-3 py-2"
-          value={filters.assetType}
+          value={filters.investmentTypeId}
+          aria-label="Filtrar por tipo"
           onChange={(e) =>
-            setFilters((prev) => ({ ...prev, assetType: e.target.value }))
+            setFilters((prev) => ({
+              ...prev,
+              investmentTypeId: e.target.value,
+            }))
           }
         >
           <option value="">Todos os tipos</option>
-          <option value="stock">Ação</option>
-          <option value="fii">FII</option>
+          {investmentTypes.map((type) => (
+            <option key={type.id} value={String(type.id)}>
+              {type.name}
+            </option>
+          ))}
         </select>
 
         <button
           type="button"
-          onClick={() => setFilters({ query: "", assetType: "" })}
+          onClick={() => setFilters({ query: "", investmentTypeId: "" })}
           className="themed-card themed-border border px-4 py-2 rounded hover:opacity-90"
         >
           Limpar filtros

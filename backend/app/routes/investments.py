@@ -16,6 +16,8 @@ from schemas.investment import (
 )
 from services.brapi_client import fetch_quotes
 from services.investment_price_sync import sync_investment_prices
+from services.investment_types import resolve_investment_type
+from services.patrimony_snapshot_service import capture_patrimony_snapshot
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/investments", tags=["Investments"])
@@ -39,6 +41,8 @@ def _normalize_ticker(value: str) -> str:
 def _to_response(item: Investment) -> InvestmentRead:
     return InvestmentRead(
         id=item.id,
+        investment_type_id=item.investment_type_id,
+        investment_type_name=item.investment_type.name if item.investment_type else "",
         asset_type=item.asset_type,
         sector=item.sector or "",
         ticker=item.ticker,
@@ -94,6 +98,12 @@ def create_investment(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    investment_type = resolve_investment_type(
+        db,
+        user.id,
+        investment_type_id=payload.investment_type_id,
+        code=payload.asset_type,
+    )
     ticker = _normalize_ticker(payload.ticker)
     quote, fetch_error = _fetch_quote_if_available(ticker)
     if quote is None and fetch_error is None:
@@ -101,7 +111,7 @@ def create_investment(
 
     item = Investment(
         user_id=user.id,
-        asset_type=payload.asset_type,
+        investment_type_id=investment_type.id,
         sector=_normalize_text(payload.sector),
         ticker=ticker,
         name=_normalize_text(payload.name) or (quote.name if quote else ticker),
@@ -124,6 +134,7 @@ def create_investment(
         if synced_investments == 0:
             raise HTTPException(status_code=502, detail="Falha ao sincronizar cotação")
 
+    capture_patrimony_snapshot(db, user.id)
     db.commit()
     db.refresh(item)
     return _to_response(item)
@@ -139,8 +150,15 @@ def update_investment(
     item = _get_user_investment_or_404(db, user.id, investment_id)
     ticker_changed = False
 
-    if payload.asset_type is not None:
-        item.asset_type = payload.asset_type
+    if payload.investment_type_id is not None or payload.asset_type:
+        investment_type = resolve_investment_type(
+            db,
+            user.id,
+            investment_type_id=payload.investment_type_id,
+            code=payload.asset_type,
+        )
+        item.investment_type_id = investment_type.id
+        item.investment_type = investment_type
     if payload.sector is not None:
         item.sector = _normalize_text(payload.sector)
     if payload.ticker is not None:
@@ -175,6 +193,8 @@ def update_investment(
             investment_ids=[item.id],
             quotes_by_ticker={item.ticker: quote},
         )
+    db.flush()
+    capture_patrimony_snapshot(db, user.id)
     db.commit()
     db.refresh(item)
     return _to_response(item)
@@ -188,6 +208,8 @@ def delete_investment(
 ):
     item = _get_user_investment_or_404(db, user.id, investment_id)
     db.delete(item)
+    db.flush()
+    capture_patrimony_snapshot(db, user.id)
     db.commit()
     return None
 
@@ -229,6 +251,7 @@ def sync_current_user_investment_prices(
         synced_investments, synced_tickers, captured_at = sync_investment_prices(
             db, user_id=user.id
         )
+        capture_patrimony_snapshot(db, user.id)
         db.commit()
     except HTTPException as exc:
         db.rollback()

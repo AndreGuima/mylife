@@ -35,6 +35,21 @@ services:
       - "8000:8000"
     env_file:
       - .env
+    # Saudável só depois de esperar o MySQL, rodar as migrations e o uvicorn
+    # responder: o frontend aguarda isso antes de subir.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+      start_interval: 2s
 
     logging:
       driver: gelf
@@ -72,7 +87,8 @@ services:
     ports:
       - "5173:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     networks:
       - mylife-network
 

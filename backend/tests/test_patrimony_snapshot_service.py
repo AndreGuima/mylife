@@ -186,3 +186,35 @@ def test_same_day_previous_year_uses_latest_snapshot_available_by_that_day(
         context["patrimony_year_comparison_label"]
         == "Você tem R$ 200,00 a mais em relação ao mesmo dia do ano passado."
     )
+
+
+def test_current_patrimony_total_includes_investments(db_session):
+    from models.investment import Investment
+    from models.investment_type import InvestmentType
+    from services.patrimony_snapshot_service import get_current_patrimony_total
+
+    user = User(
+        username="investor",
+        email="investor@example.com",
+        password_hash="hashed",
+    )
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(BankAccount(user_id=user.id, name="Conta", total_value=100))
+    etf = InvestmentType(user_id=user.id, code="etf", name="ETF")
+    db_session.add(etf)
+    db_session.flush()
+    db_session.add(
+        Investment(
+            user_id=user.id,
+            investment_type_id=etf.id,
+            ticker="IVVB11",
+            name="IVVB11",
+            quantity=Decimal("3"),
+            average_price=Decimal("300"),
+            current_price=Decimal("333.335"),
+        )
+    )
+    db_session.flush()
+
+    assert get_current_patrimony_total(db_session, user.id) == Decimal("1100.01")

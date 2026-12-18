@@ -49,11 +49,17 @@ class BankAccount(Base):
         "BankAccountTransfer",
         back_populates="from_account",
         foreign_keys="BankAccountTransfer.from_account_id",
+        # Igual ao ON DELETE CASCADE do banco: remover a conta remove as
+        # transferências dela (antes o ORM tentava gravar NULL e falhava).
+        cascade="all, delete-orphan",
     )
     incoming_transfers: Mapped[list["BankAccountTransfer"]] = relationship(
         "BankAccountTransfer",
         back_populates="to_account",
         foreign_keys="BankAccountTransfer.to_account_id",
+        # Igual ao ON DELETE CASCADE do banco: remover a conta remove as
+        # transferências dela (antes o ORM tentava gravar NULL e falhava).
+        cascade="all, delete-orphan",
     )
 
 

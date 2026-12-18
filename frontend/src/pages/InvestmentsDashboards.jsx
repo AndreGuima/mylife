@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import investmentsService from "../services/investmentsService";
 import { notify } from "../core/toast";
@@ -17,15 +17,76 @@ const PIE_COLORS = [
   "#84cc16",
 ];
 
-function buildSectorSummaryByType(investments, assetType) {
-  const filtered = (investments || []).filter(
-    (item) => item.asset_type === assetType,
-  );
+const UNTYPED_KEY = "__untyped__";
 
-  const grouped = filtered.reduce((acc, item) => {
+function getTypeKey(item) {
+  return item.investment_type_id != null
+    ? String(item.investment_type_id)
+    : UNTYPED_KEY;
+}
+
+function getTypeLabel(item) {
+  return String(item.investment_type_name || "").trim() || "Sem tipo";
+}
+
+function getCurrentValue(item) {
+  return Number(item.quantity || 0) * Number(item.current_price || 0);
+}
+
+function getInvestedValue(item) {
+  return Number(item.quantity || 0) * Number(item.average_price || 0);
+}
+
+function getQuantitySuffix(code) {
+  if (code === "fii") return "cotas";
+  if (code === "stock") return "ações";
+  return "unidades";
+}
+
+// Agrupa a carteira pelos tipos cadastrados pelo usuário, do maior para o
+// menor valor atual (empate: maior valor investido).
+function groupInvestmentsByType(investments) {
+  const grouped = new Map();
+
+  (investments || []).forEach((item) => {
+    const key = getTypeKey(item);
+    if (!grouped.has(key)) {
+      grouped.set(key, {
+        key,
+        label: getTypeLabel(item),
+        code: item.asset_type || "",
+        items: [],
+        currentTotal: 0,
+        investedTotal: 0,
+      });
+    }
+    const group = grouped.get(key);
+    group.items.push(item);
+    group.currentTotal += getCurrentValue(item);
+    group.investedTotal += getInvestedValue(item);
+  });
+
+  return [...grouped.values()].sort(
+    (a, b) =>
+      b.currentTotal - a.currentTotal ||
+      b.investedTotal - a.investedTotal ||
+      a.label.localeCompare(b.label, "pt-BR"),
+  );
+}
+
+function buildTypeSummary(typeGroups) {
+  return typeGroups
+    .map((group) => ({
+      sector: group.label,
+      total: group.currentTotal,
+      count: group.items.length,
+    }))
+    .filter((item) => item.total > 0);
+}
+
+function buildSectorSummary(items) {
+  const grouped = items.reduce((acc, item) => {
     const sectorName = String(item.sector || "").trim() || "Sem setor";
-    const currentValue =
-      Number(item.quantity || 0) * Number(item.current_price || 0);
 
     if (!acc[sectorName]) {
       acc[sectorName] = {
@@ -35,7 +96,7 @@ function buildSectorSummaryByType(investments, assetType) {
       };
     }
 
-    acc[sectorName].total += currentValue;
+    acc[sectorName].total += getCurrentValue(item);
     acc[sectorName].count += 1;
     return acc;
   }, {});
@@ -43,19 +104,12 @@ function buildSectorSummaryByType(investments, assetType) {
   return Object.values(grouped).sort((a, b) => b.total - a.total);
 }
 
-function buildInvestedSummaryByAssetType(investments, assetType) {
-  const filtered = (investments || []).filter(
-    (item) => item.asset_type === assetType,
-  );
-
-  const grouped = filtered.reduce((acc, item) => {
+function buildInvestedSummary(items) {
+  const grouped = items.reduce((acc, item) => {
     const ticker = String(item.ticker || "")
       .trim()
       .toUpperCase();
     const assetName = ticker || String(item.name || "").trim() || "Sem ticker";
-    const investedValue =
-      Number(item.quantity || 0) * Number(item.average_price || 0);
-    const quantity = Number(item.quantity || 0);
 
     if (!acc[assetName]) {
       acc[assetName] = {
@@ -65,8 +119,8 @@ function buildInvestedSummaryByAssetType(investments, assetType) {
       };
     }
 
-    acc[assetName].total += investedValue;
-    acc[assetName].count += quantity;
+    acc[assetName].total += getInvestedValue(item);
+    acc[assetName].count += Number(item.quantity || 0);
     return acc;
   }, {});
 
@@ -133,22 +187,16 @@ export default function InvestmentsDashboards() {
     loadData();
   }, []);
 
-  const stockSummary = useMemo(
-    () => buildSectorSummaryByType(investments, "stock"),
+  const typeGroups = useMemo(
+    () =>
+      groupInvestmentsByType(investments).map((group) => ({
+        ...group,
+        sectorSummary: buildSectorSummary(group.items),
+        investedSummary: buildInvestedSummary(group.items),
+      })),
     [investments],
   );
-  const fiiSummary = useMemo(
-    () => buildSectorSummaryByType(investments, "fii"),
-    [investments],
-  );
-  const stockInvestedSummary = useMemo(
-    () => buildInvestedSummaryByAssetType(investments, "stock"),
-    [investments],
-  );
-  const fiiInvestedSummary = useMemo(
-    () => buildInvestedSummaryByAssetType(investments, "fii"),
-    [investments],
-  );
+  const typeSummary = useMemo(() => buildTypeSummary(typeGroups), [typeGroups]);
 
   return (
     <div className="p-6 max-w-6xl mx-auto">
@@ -163,36 +211,45 @@ export default function InvestmentsDashboards() {
       </div>
 
       <p className="themed-muted mb-6">
-        Distribuição da carteira por setor com base no valor atual e por ativo
-        com base no valor investido.
+        Distribuição da carteira por tipo e setor com base no valor atual e por
+        ativo com base no valor investido.
       </p>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <PieCard
-          title="Ações por Setor"
-          summary={stockSummary}
-          ariaLabel="Gráfico de pizza de ações por setor"
-          countSuffix="ativos"
-        />
-        <PieCard
-          title="FIIs por Setor"
-          summary={fiiSummary}
-          ariaLabel="Gráfico de pizza de FIIs por setor"
-          countSuffix="ativos"
-        />
-        <PieCard
-          title="Ações por Ativo (valor investido)"
-          summary={stockInvestedSummary}
-          ariaLabel="Gráfico de pizza de ações por ativo pelo valor investido"
-          countSuffix="ações"
-        />
-        <PieCard
-          title="FIIs por Ativo (valor investido)"
-          summary={fiiInvestedSummary}
-          ariaLabel="Gráfico de pizza de FIIs por ativo pelo valor investido"
-          countSuffix="cotas"
-        />
-      </div>
+      {typeGroups.length === 0 ? (
+        <div className="themed-card themed-border border rounded-xl p-5">
+          <p className="themed-muted">
+            Nenhum investimento cadastrado para montar os gráficos.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          <div className="xl:col-span-2">
+            <PieCard
+              title="Carteira por Tipo"
+              summary={typeSummary}
+              ariaLabel="Gráfico de pizza da carteira por tipo de investimento"
+              countSuffix="ativos"
+            />
+          </div>
+
+          {typeGroups.map((group) => (
+            <Fragment key={group.key}>
+              <PieCard
+                title={`${group.label} por Setor`}
+                summary={group.sectorSummary}
+                ariaLabel={`Gráfico de pizza de ${group.label} por setor`}
+                countSuffix="ativos"
+              />
+              <PieCard
+                title={`${group.label} por Ativo (valor investido)`}
+                summary={group.investedSummary}
+                ariaLabel={`Gráfico de pizza de ${group.label} por ativo pelo valor investido`}
+                countSuffix={getQuantitySuffix(group.code)}
+              />
+            </Fragment>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

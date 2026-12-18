@@ -7,7 +7,16 @@ import PieDonutChart from "../components/charts/PieDonutChart";
 import { describeArc } from "../utils/charts/pieMath";
 import { localDateTimestamp, localMonthKey } from "../utils/localDate";
 
-const PIE_COLORS = ["#0ea5e9", "#22c55e", "#f59e0b"];
+const PIE_COLORS = [
+  "#0ea5e9",
+  "#22c55e",
+  "#f59e0b",
+  "#ef4444",
+  "#14b8a6",
+  "#3b82f6",
+  "#f97316",
+  "#84cc16",
+];
 const INCOME_SERIES = [
   { key: "dividend", label: "Dividendos", color: "#0ea5e9" },
   { key: "jcp", label: "JCP", color: "#22c55e" },
@@ -352,49 +361,43 @@ export default function InvestmentIncomesDashboards() {
   }, [visibleItems]);
 
   const assetTypeSummary = useMemo(() => {
+    // Ticker -> tipo cadastrado do investimento (primeira ocorrência vence).
     const investmentTypeByTicker = new Map();
 
     investments.forEach((item) => {
       const ticker = String(item.ticker || "")
         .trim()
         .toUpperCase();
-      const assetType = String(item.asset_type || "")
-        .trim()
-        .toLowerCase();
+      if (!ticker || investmentTypeByTicker.has(ticker)) return;
 
-      if (!ticker || !assetType || investmentTypeByTicker.has(ticker)) return;
-      investmentTypeByTicker.set(ticker, assetType);
+      const label = String(item.investment_type_name || "").trim();
+      if (item.investment_type_id == null || !label) return;
+      investmentTypeByTicker.set(ticker, {
+        key: String(item.investment_type_id),
+        label,
+      });
     });
 
     const grouped = visibleItems.reduce((acc, item) => {
       const ticker = String(item.ticker || "")
         .trim()
         .toUpperCase();
-      const assetType = investmentTypeByTicker.get(ticker);
+      const type = investmentTypeByTicker.get(ticker) || {
+        key: "unknown",
+        label: "Sem vínculo",
+      };
 
-      const normalizedType =
-        assetType === "stock" || assetType === "acao" || assetType === "acoes"
-          ? "stock"
-          : assetType === "fii" || assetType === "fiis"
-            ? "fii"
-            : "unknown";
-
-      if (!acc[normalizedType]) {
-        acc[normalizedType] = {
-          type: normalizedType,
-          label:
-            normalizedType === "stock"
-              ? "Ações"
-              : normalizedType === "fii"
-                ? "FIIs"
-                : "Sem vínculo",
+      if (!acc[type.key]) {
+        acc[type.key] = {
+          type: type.key,
+          label: type.label,
           total: 0,
           count: 0,
         };
       }
 
-      acc[normalizedType].total += Number(item.amount || 0);
-      acc[normalizedType].count += 1;
+      acc[type.key].total += Number(item.amount || 0);
+      acc[type.key].count += 1;
       return acc;
     }, {});
 

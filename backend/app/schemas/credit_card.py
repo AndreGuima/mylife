@@ -61,6 +61,34 @@ class CreditCardCycleDayPoint(BaseModel):
     is_threshold: bool = False
 
 
+class CreditCardCycleExpenseRead(BaseModel):
+    id: int
+    launch_date: date
+    description: str
+    value: Decimal
+    expense_category_id: int
+    expense_category_name: str
+    recurring_expense_id: int | None = None
+    invoice_paid_at: datetime | None = None
+
+
+class CreditCardCycleExpensesRead(BaseModel):
+    credit_card_id: int
+    cycle_start: date
+    cycle_end: date
+    total: Decimal
+    items: list[CreditCardCycleExpenseRead]
+
+
+class CreditCardInvoiceCycleRead(BaseModel):
+    credit_card_id: int
+    year: int
+    month: int
+    cycle_start: date
+    cycle_end: date
+    due_date: date | None = None
+
+
 class CreditCardCycleDashboardRead(BaseModel):
     credit_card_id: int
     due_day: int | None = None

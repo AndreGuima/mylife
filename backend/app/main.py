@@ -18,6 +18,7 @@ from routes.expenses import router as expenses_router
 from routes.habits import router as habits_router
 from routes.investment_contributions import router as investment_contributions_router
 from routes.investment_incomes import router as investment_incomes_router
+from routes.investment_types import router as investment_types_router
 from routes.investments import router as investments_router
 from routes.notes import router as notes_router
 from routes.preferences import router as preferences_router
@@ -103,6 +104,7 @@ app.include_router(credit_cards_router)
 app.include_router(expense_categories_router)
 app.include_router(expenses_router)
 app.include_router(recurring_expenses_router)
+app.include_router(investment_types_router)
 app.include_router(investments_router)
 app.include_router(investment_incomes_router)
 app.include_router(investment_contributions_router)

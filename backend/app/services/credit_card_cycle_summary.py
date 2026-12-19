@@ -107,6 +107,44 @@ def invoice_cycle_for_month(
     return None
 
 
+def _invoice_for_date(
+    card: CreditCard, boundary_day: int, day: date
+) -> tuple[date, date, date | None]:
+    cycle_start, cycle_end = compute_cycle(boundary_day, day)
+    return cycle_start, cycle_end, cycle_due_date(card, cycle_end)
+
+
+def open_invoice_cycle(
+    db: Session, user_id: int, card: CreditCard, today: date
+) -> tuple[date, date, date | None] | None:
+    """Fatura a pagar por padrão: a mais antiga com gasto no crédito não pago.
+
+    Gastos futuros (parcelas depois do ciclo atual) não contam. Sem pendência
+    anterior, é a fatura do ciclo que contém ``today``. Retorna
+    ``(cycle_start, cycle_end, due_date)`` ou ``None`` se o cartão não tem dia
+    de fechamento nem de vencimento.
+    """
+    boundary_day = card.closing_day or card.due_day
+    if boundary_day is None:
+        return None
+
+    current = _invoice_for_date(card, boundary_day, today)
+    oldest_unpaid = (
+        db.query(func.min(Expense.launch_date))
+        .filter(
+            Expense.user_id == user_id,
+            Expense.credit_card_id == card.id,
+            Expense.payment_method == "credit",
+            Expense.invoice_paid_at.is_(None),
+            Expense.launch_date < current[0],
+        )
+        .scalar()
+    )
+    if oldest_unpaid is None:
+        return current
+    return _invoice_for_date(card, boundary_day, oldest_unpaid)
+
+
 @dataclass
 class CardCycleSummary:
     card_name: str

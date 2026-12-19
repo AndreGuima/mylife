@@ -54,6 +54,22 @@ function getDefaultSelection(expenses, cycle) {
   return pool.map((expense) => expense.id);
 }
 
+// Fatura que a tela abre por padrão: a mais antiga com gasto não pago ou,
+// sem pendências, a do ciclo atual. Sem ciclo no cartão, fica no mês atual.
+async function getDefaultInvoicePeriod(cardId) {
+  const fallback = getCurrentPeriod();
+  if (!cardId) return fallback;
+  try {
+    const invoice = await creditCardsService.getOpenInvoice(cardId);
+    if (invoice?.year && invoice?.month) {
+      return { year: invoice.year, month: invoice.month };
+    }
+  } catch {
+    // Cartão sem dia de fechamento/vencimento: mantém o mês atual.
+  }
+  return fallback;
+}
+
 export default function PayCreditCardInvoice() {
   const period = getCurrentPeriod();
   const monthOptions = [
@@ -83,6 +99,15 @@ export default function PayCreditCardInvoice() {
   const [loading, setLoading] = useState(false);
   const [paying, setPaying] = useState(false);
 
+  async function handleCardChange(cardId) {
+    setSelectedExpenseIds([]);
+    setLoading(true);
+    const invoicePeriod = await getDefaultInvoicePeriod(cardId);
+    setSelectedMonth(String(invoicePeriod.month));
+    setSelectedYear(String(invoicePeriod.year));
+    setSelectedCardId(cardId);
+  }
+
   function handleInvoiceFilterChange(setter, value) {
     setter(value);
     setSelectedExpenseIds([]);
@@ -101,7 +126,11 @@ export default function PayCreditCardInvoice() {
         setCards(list);
         setAccounts(accountList);
         if (list.length > 0) {
-          setSelectedCardId(String(list[0].id));
+          const firstCardId = String(list[0].id);
+          const invoicePeriod = await getDefaultInvoicePeriod(firstCardId);
+          setSelectedMonth(String(invoicePeriod.month));
+          setSelectedYear(String(invoicePeriod.year));
+          setSelectedCardId(firstCardId);
         }
         if (accountList.length > 0) {
           setSelectedAccountId(String(accountList[0].id));
@@ -301,8 +330,8 @@ export default function PayCreditCardInvoice() {
       </div>
 
       <p className="themed-muted mb-6">
-        Selecione cartao e periodo para montar a fatura com os gastos no
-        credito.
+        Selecione o cartao e o mes de vencimento da fatura. A tela abre na
+        fatura mais antiga em aberto ou, sem pendencias, na fatura atual.
       </p>
 
       <div className="themed-card themed-border border rounded-xl p-5 mb-6">
@@ -311,9 +340,8 @@ export default function PayCreditCardInvoice() {
           <select
             className="themed-input rounded px-3 py-2"
             value={selectedCardId}
-            onChange={(event) =>
-              handleInvoiceFilterChange(setSelectedCardId, event.target.value)
-            }
+            aria-label="Cartao"
+            onChange={(event) => handleCardChange(event.target.value)}
           >
             <option value="">Selecione o cartao</option>
             {cards.map((card) => (
@@ -326,13 +354,14 @@ export default function PayCreditCardInvoice() {
           <select
             className="themed-input rounded px-3 py-2"
             value={selectedMonth}
+            aria-label="Mes de vencimento da fatura"
             onChange={(event) =>
               handleInvoiceFilterChange(setSelectedMonth, event.target.value)
             }
           >
             {monthOptions.map((month) => (
               <option key={month.value} value={month.value}>
-                {month.label}
+                Vencimento: {month.label}
               </option>
             ))}
           </select>
@@ -343,10 +372,11 @@ export default function PayCreditCardInvoice() {
             min="2000"
             max="2100"
             value={selectedYear}
+            aria-label="Ano de vencimento da fatura"
             onChange={(event) =>
               handleInvoiceFilterChange(setSelectedYear, event.target.value)
             }
-            placeholder="Ano"
+            placeholder="Ano do vencimento"
           />
 
           <select

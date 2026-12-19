@@ -33,6 +33,10 @@ const creditCardsService = {
     return api.get(`/credit-cards/${id}/invoice-cycle`, { params });
   },
 
+  getOpenInvoice(id) {
+    return api.get(`/credit-cards/${id}/open-invoice`);
+  },
+
   getCycleExpenses(id, params = {}) {
     return api.get(`/credit-cards/${id}/cycle-expenses`, { params });
   },

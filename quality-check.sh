@@ -86,10 +86,15 @@ else
   INSTALL_CMD="npm install"
 fi
 
+# Roda com o usuário do host para node_modules/ e dist/ não ficarem com dono
+# root (senão o npm run build local falha com EACCES). HOME aponta para /tmp
+# porque o UID do host não tem home no container (cache do npm).
 docker run --rm \
+  -u "$(id -u):$(id -g)" \
   -v "$ROOT/frontend:/app" \
   -w /app \
   -e CI=1 \
+  -e HOME=/tmp \
   node:20 bash -lc "
     set -e
 

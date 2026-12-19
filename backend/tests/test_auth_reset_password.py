@@ -229,3 +229,44 @@ def test_validate_reset_token_invalid(client):
     )
 
     assert r.status_code == 410  # Gone
+
+
+def test_reset_password_clears_login_lockout(client, db_sessionmaker):
+    from models.auth_login_attempt import AuthLoginAttempt
+
+    db = db_sessionmaker()
+
+    try:
+        user = create_user(db)
+        db.add(
+            AuthLoginAttempt(
+                email=user.email,
+                ip_address="testclient",
+                attempts=5,
+                last_attempt_at=datetime.now(UTC),
+                locked_until=datetime.now(UTC) + timedelta(minutes=15),
+            )
+        )
+        db.commit()
+
+        locked = client.post(
+            "/auth/login",
+            json={"email": user.email, "password": "oldpassword"},
+        )
+        assert locked.status_code == 429
+
+        token = create_valid_token(db, user)
+        response = client.post(
+            "/auth/reset-password",
+            json={"token": token, "new_password": "Newpassword123!"},
+        )
+        assert response.status_code == 200
+
+        login = client.post(
+            "/auth/login",
+            json={"email": user.email, "password": "Newpassword123!"},
+        )
+        assert login.status_code == 200
+
+    finally:
+        db.close()

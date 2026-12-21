@@ -415,3 +415,46 @@ def test_invoice_cycle_requires_boundary_day(client: TestClient):
         f"/credit-cards/{card_id}/invoice-cycle", params={"year": 2026, "month": 3}
     )
     assert res.status_code == 400
+
+
+def test_open_invoice_defaults_to_current_cycle(client: TestClient):
+    card_id = _create_card(client)
+    client.put(
+        f"/credit-cards/{card_id}/settings", json={"closing_day": 15, "due_day": 23}
+    )
+    category_id = _create_category(client)
+    # Só gastos do ciclo atual e parcelas futuras: nada pendente antes dele.
+    _create_credit_expense(client, card_id, category_id, "40.00", "2026-12-16")
+    _create_credit_expense(client, card_id, category_id, "90.00", "2027-02-05")
+
+    body = client.get(
+        f"/credit-cards/{card_id}/open-invoice", params={"reference": "2026-12-19"}
+    ).json()
+    assert (body["year"], body["month"]) == (2027, 1)
+    assert (body["cycle_start"], body["cycle_end"], body["due_date"]) == (
+        "2026-12-16",
+        "2027-01-15",
+        "2027-01-23",
+    )
+
+
+def test_open_invoice_prefers_oldest_unpaid(client: TestClient):
+    card_id = _create_card(client)
+    client.put(
+        f"/credit-cards/{card_id}/settings", json={"closing_day": 15, "due_day": 23}
+    )
+    category_id = _create_category(client)
+    _create_credit_expense(client, card_id, category_id, "40.00", "2026-12-10")
+    _create_credit_expense(client, card_id, category_id, "50.00", "2026-12-16")
+
+    body = client.get(
+        f"/credit-cards/{card_id}/open-invoice", params={"reference": "2026-12-19"}
+    ).json()
+    assert (body["year"], body["month"]) == (2026, 12)
+    assert body["due_date"] == "2026-12-23"
+
+
+def test_open_invoice_requires_boundary_day(client: TestClient):
+    card_id = _create_card(client)
+    res = client.get(f"/credit-cards/{card_id}/open-invoice")
+    assert res.status_code == 400

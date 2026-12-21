@@ -32,6 +32,7 @@ from services.credit_card_cycle_summary import (
     load_cycle_expenses,
     load_daily_totals,
     load_limits,
+    open_invoice_cycle,
 )
 from sqlalchemy.orm import Session
 
@@ -209,6 +210,37 @@ def _resolve_cycle(card: CreditCard, reference: date) -> tuple[date, date]:
             detail="Defina o dia de fechamento do cartão para ver o ciclo",
         )
     return compute_cycle(boundary_day, reference)
+
+
+@router.get("/{card_id}/open-invoice", response_model=CreditCardInvoiceCycleRead)
+def get_credit_card_open_invoice(
+    card_id: int,
+    reference: date | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Fatura a pagar por padrão: a mais antiga em aberto ou a do ciclo atual.
+
+    ``year``/``month`` são o mês de vencimento (ou de fechamento, sem dia de
+    vencimento), no mesmo formato de ``/invoice-cycle``.
+    """
+    card = _get_user_card_or_404(db, user.id, card_id)
+    cycle = open_invoice_cycle(db, user.id, card, reference or date.today())
+    if cycle is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Defina o dia de fechamento do cartão para ver o ciclo",
+        )
+    cycle_start, cycle_end, due_date = cycle
+    key = due_date or cycle_end
+    return CreditCardInvoiceCycleRead(
+        credit_card_id=card.id,
+        year=key.year,
+        month=key.month,
+        cycle_start=cycle_start,
+        cycle_end=cycle_end,
+        due_date=due_date,
+    )
 
 
 @router.get("/{card_id}/invoice-cycle", response_model=CreditCardInvoiceCycleRead)

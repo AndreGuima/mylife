@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from core.security import validate_and_hash_password
 from fastapi import HTTPException
+from models.auth_login_attempt import AuthLoginAttempt
 from models.password_reset import PasswordResetToken
 from models.user import User
 from sqlalchemy.orm import Session
@@ -104,6 +105,11 @@ class PasswordResetService:
                 {"used_at": now},
                 synchronize_session=False,
             )
+
+            # 🔓 Senha nova: remove bloqueios de login por tentativas antigas
+            db.query(AuthLoginAttempt).filter(
+                AuthLoginAttempt.email == user.email.strip().lower(),
+            ).delete(synchronize_session=False)
 
             db.commit()
             return True

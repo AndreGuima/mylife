@@ -41,6 +41,19 @@ function toDateInputValue(date) {
     .slice(0, 10);
 }
 
+function getMonthRange(monthOffset) {
+  const now = new Date();
+  const first = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+  const last = new Date(now.getFullYear(), now.getMonth() + monthOffset + 1, 0);
+  return { fromDate: toDateInputValue(first), toDate: toDateInputValue(last) };
+}
+
+const QUICK_MONTH_FILTERS = [
+  { label: "Mês passado", offset: -1 },
+  { label: "Mês atual", offset: 0 },
+  { label: "Próximo mês", offset: 1 },
+];
+
 function toDateTimeLocalValue(date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
     .toISOString()
@@ -1011,6 +1024,28 @@ export default function Expenses() {
               setExpensesPage(1);
             }}
           />
+
+          {QUICK_MONTH_FILTERS.map(({ label, offset }) => {
+            const range = getMonthRange(offset);
+            const isActive =
+              launchFilters.fromDate === range.fromDate &&
+              launchFilters.toDate === range.toDate;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => {
+                  setLaunchFilters((prev) => ({ ...prev, ...range }));
+                  setExpensesPage(1);
+                }}
+                className={`themed-border border px-4 py-2 rounded hover:opacity-90 ${
+                  isActive ? "bg-blue-600 text-white" : "themed-card"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
       </div>
 

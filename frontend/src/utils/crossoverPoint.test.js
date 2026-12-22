@@ -7,6 +7,7 @@ import {
   calculateMonthlyContribution,
   calculatePatrimonyDuration,
   simulateContributionScenario,
+  sumSelectedAccounts,
 } from "./crossoverPoint.js";
 
 const baseInputs = {
@@ -193,4 +194,30 @@ test("withdrawal tax must be below 100%", () => {
     calculateCrossoverPoint({ ...baseInputs, withdrawalTax: -1 }).valid,
     false,
   );
+});
+
+test("sumSelectedAccounts soma apenas as contas selecionadas", () => {
+  const accounts = [
+    { id: 1, total_value: "1000.50" },
+    { id: 2, total_value: "2000" },
+    { id: 3, total_value: 500 },
+  ];
+
+  assert.equal(sumSelectedAccounts(accounts, [1, 3]), 1500.5);
+  assert.equal(sumSelectedAccounts(accounts, []), 0);
+  // ids salvos de contas que não existem mais são ignorados
+  assert.equal(sumSelectedAccounts(accounts, [2, 99]), 2000);
+});
+
+test("sumSelectedAccounts aceita ids de contas bancárias e dinâmicas", () => {
+  const accounts = [
+    { id: "bank-1", total_value: 1000 },
+    { id: "investment-type-2", total_value: 2500.25 },
+  ];
+
+  assert.equal(
+    sumSelectedAccounts(accounts, ["bank-1", "investment-type-2"]),
+    3500.25,
+  );
+  assert.equal(sumSelectedAccounts(accounts, ["investment-type-2"]), 2500.25);
 });

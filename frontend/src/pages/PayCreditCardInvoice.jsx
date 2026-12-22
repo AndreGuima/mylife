@@ -132,9 +132,6 @@ export default function PayCreditCardInvoice() {
           setSelectedYear(String(invoicePeriod.year));
           setSelectedCardId(firstCardId);
         }
-        if (accountList.length > 0) {
-          setSelectedAccountId(String(accountList[0].id));
-        }
       } catch (err) {
         notify.error(
           getApiErrorMessage(err, "Erro ao carregar dados da fatura"),

@@ -4,7 +4,12 @@ import {
   buildCrossoverProjection,
   calculateCrossoverPoint,
   simulateContributionScenario,
+  sumSelectedAccounts,
 } from "../utils/crossoverPoint";
+import bankAccountsService from "../services/bankAccountsService";
+import investmentsService from "../services/investmentsService";
+import investmentTypesService from "../services/investmentTypesService";
+import { buildInvestmentTypeAccounts } from "../utils/investmentPatrimony";
 import investmentContributionsService from "../services/investmentContributionsService";
 import { contributionTotalsForMonth } from "../utils/investmentContributions";
 
@@ -19,6 +24,9 @@ const DEFAULT_INPUTS = {
   withdrawalTax: 5,
   realReturn: 7.5,
   currentInvested: 60000,
+  // "accounts": soma as contas marcadas; "manual": usa o valor digitado.
+  investedSource: "accounts",
+  selectedAccountIds: [],
 };
 
 const FIELDS = [
@@ -59,12 +67,6 @@ const FIELDS = [
     suffix: "%",
     step: 0.1,
   },
-  {
-    key: "currentInvested",
-    label: "Quanto você já tem investido hoje",
-    prefix: "R$",
-    step: 1000,
-  },
 ];
 
 function loadInputs() {
@@ -74,7 +76,11 @@ function loadInputs() {
     // O aporte agora vem do Calendário de Aportes, não é mais digitado.
     // eslint-disable-next-line no-unused-vars
     const { plannedContribution, ...rest } = saved;
-    return { ...DEFAULT_INPUTS, ...rest };
+    // Versão anterior salvava só o id numérico da conta bancária.
+    const selectedAccountIds = (rest.selectedAccountIds || []).map((id) =>
+      typeof id === "number" ? `bank-${id}` : id,
+    );
+    return { ...DEFAULT_INPUTS, ...rest, selectedAccountIds };
   } catch {
     return DEFAULT_INPUTS;
   }
@@ -341,6 +347,14 @@ function ProjectionChart({ rows, showContributions }) {
 export default function CrossoverPoint() {
   const [inputs, setInputs] = useState(loadInputs);
   const [calendar, setCalendar] = useState({ status: "loading", items: [] });
+  const [bankAccounts, setBankAccounts] = useState({
+    status: "loading",
+    items: [],
+  });
+  const [dynamicAccounts, setDynamicAccounts] = useState({
+    status: "loading",
+    items: [],
+  });
   const monthKey = currentMonthKey();
 
   useEffect(() => {
@@ -359,14 +373,76 @@ export default function CrossoverPoint() {
       .catch(() => setCalendar({ status: "error", items: [] }));
   }, []);
 
+  useEffect(() => {
+    bankAccountsService
+      .list()
+      .then((data) =>
+        setBankAccounts({
+          status: "ready",
+          items: Array.isArray(data) ? data : [],
+        }),
+      )
+      .catch(() => setBankAccounts({ status: "error", items: [] }));
+  }, []);
+
+  // Contas dinâmicas: total de mercado por tipo de investimento da carteira.
+  useEffect(() => {
+    Promise.all([investmentsService.list(), investmentTypesService.list()])
+      .then(([investmentsData, typesData]) =>
+        setDynamicAccounts({
+          status: "ready",
+          items: buildInvestmentTypeAccounts(
+            Array.isArray(investmentsData) ? investmentsData : [],
+            Array.isArray(typesData) ? typesData : [],
+          ),
+        }),
+      )
+      .catch(() => setDynamicAccounts({ status: "error", items: [] }));
+  }, []);
+
+  const selectableAccounts = useMemo(
+    () => [
+      ...bankAccounts.items.map((account) => ({
+        id: `bank-${account.id}`,
+        name: account.name,
+        total_value: account.total_value,
+        dynamic: false,
+      })),
+      ...dynamicAccounts.items.map((account) => ({
+        id: account.id,
+        name: account.name,
+        total_value: account.total_value,
+        dynamic: true,
+      })),
+    ],
+    [bankAccounts.items, dynamicAccounts.items],
+  );
+  const accountsLoading =
+    bankAccounts.status === "loading" || dynamicAccounts.status === "loading";
+  const selectedIds = inputs.selectedAccountIds || [];
+  const allSelected =
+    selectableAccounts.length > 0 &&
+    selectableAccounts.every((account) => selectedIds.includes(account.id));
+
+  const useAccounts = inputs.investedSource !== "manual";
+  const accountsTotal = useMemo(
+    () => sumSelectedAccounts(selectableAccounts, inputs.selectedAccountIds),
+    [selectableAccounts, inputs.selectedAccountIds],
+  );
+  const currentInvested = useAccounts ? accountsTotal : inputs.currentInvested;
+
   const monthTotals = useMemo(
     () => contributionTotalsForMonth(calendar.items, monthKey),
     [calendar.items, monthKey],
   );
   const monthContribution = monthTotals.newMoney;
   const calcInputs = useMemo(
-    () => ({ ...inputs, plannedContribution: monthContribution }),
-    [inputs, monthContribution],
+    () => ({
+      ...inputs,
+      currentInvested,
+      plannedContribution: monthContribution,
+    }),
+    [inputs, currentInvested, monthContribution],
   );
 
   const result = useMemo(
@@ -388,6 +464,31 @@ export default function CrossoverPoint() {
     const row = projection.find((r) => r.invested >= r.crossoverAtAge);
     return row ? row.age : null;
   }, [projection]);
+
+  function setInvestedSource(source) {
+    setInputs((prev) => ({ ...prev, investedSource: source }));
+  }
+
+  function toggleAccount(accountId) {
+    setInputs((prev) => {
+      const ids = prev.selectedAccountIds || [];
+      return {
+        ...prev,
+        selectedAccountIds: ids.includes(accountId)
+          ? ids.filter((id) => id !== accountId)
+          : [...ids, accountId],
+      };
+    });
+  }
+
+  function toggleAllAccounts() {
+    setInputs((prev) => ({
+      ...prev,
+      selectedAccountIds: allSelected
+        ? []
+        : selectableAccounts.map((account) => account.id),
+    }));
+  }
 
   function handleChange(key, value) {
     setInputs((prev) => ({
@@ -423,7 +524,12 @@ export default function CrossoverPoint() {
               <h2 className="text-xl font-semibold">Seus dados</h2>
               <button
                 type="button"
-                onClick={() => setInputs(DEFAULT_INPUTS)}
+                onClick={() =>
+                  setInputs((prev) => ({
+                    ...DEFAULT_INPUTS,
+                    selectedAccountIds: prev.selectedAccountIds,
+                  }))
+                }
                 className="text-sm text-blue-500 hover:underline"
               >
                 Restaurar exemplo
@@ -458,6 +564,116 @@ export default function CrossoverPoint() {
                 </div>
               </div>
             ))}
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                <span className="block text-sm font-medium">
+                  Quanto você já tem investido hoje
+                </span>
+                <div className="flex text-xs rounded border themed-border overflow-hidden">
+                  {[
+                    ["accounts", "Somar contas"],
+                    ["manual", "Informar valor"],
+                  ].map(([source, label]) => (
+                    <button
+                      key={source}
+                      type="button"
+                      onClick={() => setInvestedSource(source)}
+                      className={`px-2 py-1 ${
+                        (source === "accounts") === useAccounts
+                          ? "bg-blue-600 text-white"
+                          : "themed-muted hover:opacity-80"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {useAccounts ? (
+                <div className="border themed-border rounded px-3 py-2 space-y-1">
+                  {accountsLoading ? (
+                    <p className="themed-muted text-sm">Carregando contas...</p>
+                  ) : (
+                    <>
+                      {bankAccounts.status === "error" && (
+                        <p className="text-red-500 text-sm">
+                          Não foi possível carregar as contas bancárias.
+                        </p>
+                      )}
+                      {dynamicAccounts.status === "error" && (
+                        <p className="text-red-500 text-sm">
+                          Não foi possível carregar as contas dinâmicas
+                          (investimentos).
+                        </p>
+                      )}
+                      {selectableAccounts.length === 0 ? (
+                        <p className="themed-muted text-sm">
+                          Nenhuma conta disponível. Use &quot;Informar
+                          valor&quot;.
+                        </p>
+                      ) : (
+                        <>
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              onClick={toggleAllAccounts}
+                              className="text-xs text-blue-500 hover:underline"
+                            >
+                              {allSelected
+                                ? "Limpar seleção"
+                                : "Selecionar todas"}
+                            </button>
+                          </div>
+                          {selectableAccounts.map((account) => (
+                            <label
+                              key={account.id}
+                              className="flex items-center justify-between gap-3 text-sm cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedIds.includes(account.id)}
+                                  onChange={() => toggleAccount(account.id)}
+                                />
+                                {account.name}
+                                {account.dynamic && (
+                                  <span className="text-xs rounded-full px-2 py-0.5 bg-blue-500/15 text-blue-500 whitespace-nowrap">
+                                    Dinâmica
+                                  </span>
+                                )}
+                              </span>
+                              <span className="themed-muted whitespace-nowrap">
+                                {formatCurrency(account.total_value)}
+                              </span>
+                            </label>
+                          ))}
+                          <div className="flex items-center justify-between gap-3 text-sm font-semibold border-t themed-border pt-2 mt-2">
+                            <span>Total selecionado</span>
+                            <span>{formatCurrency(accountsTotal)}</span>
+                          </div>
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <span className="themed-muted text-sm">R$</span>
+                  <input
+                    id="currentInvested"
+                    type="number"
+                    step={1000}
+                    value={inputs.currentInvested}
+                    onChange={(e) =>
+                      handleChange("currentInvested", e.target.value)
+                    }
+                    className="w-full border themed-border rounded px-3 py-2"
+                  />
+                </div>
+              )}
+            </div>
           </section>
 
           <Link
@@ -597,10 +813,10 @@ export default function CrossoverPoint() {
                 {result.reached ? (
                   <>
                     <strong>Você já passou do ponto de virada!</strong> Mesmo
-                    sem novos aportes, seus{" "}
-                    {formatCurrency(inputs.currentInvested)} devem virar cerca
-                    de {formatCurrency(result.projectedWithoutContributions)}{" "}
-                    aos {inputs.retirementAge} anos. Você pode direcionar mais
+                    sem novos aportes, seus {formatCurrency(currentInvested)}{" "}
+                    devem virar cerca de{" "}
+                    {formatCurrency(result.projectedWithoutContributions)} aos{" "}
+                    {inputs.retirementAge} anos. Você pode direcionar mais
                     recursos para o presente sem comprometer o futuro.
                   </>
                 ) : (

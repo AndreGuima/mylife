@@ -252,3 +252,16 @@ export function buildCrossoverProjection(inputs) {
 
   return rows;
 }
+
+// Ids comparados como texto: contas bancárias e contas dinâmicas (por tipo de
+// investimento) convivem na mesma lista, ex.: "bank-3", "investment-type-2".
+export function sumSelectedAccounts(accounts, selectedIds) {
+  const selected = new Set((selectedIds || []).map(String));
+  return (accounts || []).reduce(
+    (total, account) =>
+      selected.has(String(account.id))
+        ? total + (Number(account.total_value) || 0)
+        : total,
+    0,
+  );
+}

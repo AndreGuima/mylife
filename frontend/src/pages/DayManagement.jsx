@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { getApiErrorMessage } from "../core/apiError";
 import { notify } from "../core/toast";
 import habitsService from "../services/habitsService";
+import TodayHabits from "../components/TodayHabits";
 
 const CHART_DAYS = 14;
 
@@ -152,6 +153,7 @@ function DailyHabitsPerformanceChart({ points, totalDailyHabits }) {
 export default function DayManagement() {
   const [performancePoints, setPerformancePoints] = useState([]);
   const [loadingPerformance, setLoadingPerformance] = useState(true);
+  const [performanceRefreshKey, setPerformanceRefreshKey] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -226,7 +228,7 @@ export default function DayManagement() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [performanceRefreshKey]);
 
   const totalDailyHabits = useMemo(
     () => performancePoints[0]?.totalDailyHabits ?? 0,
@@ -262,7 +264,13 @@ export default function DayManagement() {
         </Link>
       </div>
 
-      <div className="mt-6 themed-card themed-border border rounded-xl p-5">
+      <div className="mt-8">
+        <TodayHabits
+          onHabitToggled={() => setPerformanceRefreshKey((key) => key + 1)}
+        />
+      </div>
+
+      <div className="mt-8 themed-card themed-border border rounded-xl p-5">
         <div className="mb-3">
           <h2 className="text-lg font-semibold">
             Performance dos hábitos diários (últimas 2 semanas)

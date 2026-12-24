@@ -320,6 +320,238 @@
             {% endfor %}
             {% endif %}
 
+            {% if crossover %}
+            <!-- Crossover point -->
+            <tr>
+              <td
+                style="
+                  padding-top: 24px;
+                  padding-bottom: 8px;
+                  color: #333333;
+                  font-size: 16px;
+                  font-weight: bold;
+                "
+              >
+                🎯 Ponto de virada
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <table
+                  width="100%"
+                  cellpadding="0"
+                  cellspacing="0"
+                  style="
+                    background-color: #f8fafc;
+                    border: 1px solid #e5e7eb;
+                    border-radius: 8px;
+                    padding: 16px;
+                  "
+                >
+                  <tr>
+                    <td style="color: #555555; font-size: 14px">
+                      Quanto do caminho você já fez
+                    </td>
+                    <td
+                      align="right"
+                      style="color: #222222; font-size: 16px; font-weight: bold"
+                    >
+                      {{ crossover.progress_label }}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td colspan="2" style="padding-top: 8px; padding-bottom: 12px">
+                      <table
+                        width="100%"
+                        cellpadding="0"
+                        cellspacing="0"
+                        style="
+                          background-color: #e5e7eb;
+                          border-radius: 4px;
+                          height: 8px;
+                        "
+                      >
+                        <tr>
+                          {% if crossover.progress_bar_percent > 0 %}
+                          <td
+                            width="{{ crossover.progress_bar_percent }}%"
+                            style="
+                              background-color: #22c55e;
+                              border-radius: 4px;
+                              height: 8px;
+                              font-size: 0;
+                              line-height: 0;
+                            "
+                          >
+                            &nbsp;
+                          </td>
+                          {% endif %}
+                          {% if crossover.progress_bar_percent < 100 %}
+                          <td style="height: 8px; font-size: 0; line-height: 0">
+                            &nbsp;
+                          </td>
+                          {% endif %}
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                  {% if crossover.reached %}
+                  <tr>
+                    <td
+                      colspan="2"
+                      style="
+                        color: #16a34a;
+                        font-size: 14px;
+                        font-weight: bold;
+                        padding-top: 4px;
+                      "
+                    >
+                      Você já chegou ao ponto de virada! 🎉
+                    </td>
+                  </tr>
+                  {% else %}
+                  <tr>
+                    <td
+                      style="
+                        color: #555555;
+                        font-size: 14px;
+                        padding-top: 10px;
+                        border-top: 1px solid #e5e7eb;
+                      "
+                    >
+                      Quanto falta para chegar ao ponto hoje
+                    </td>
+                    <td
+                      align="right"
+                      style="
+                        color: #222222;
+                        font-size: 15px;
+                        font-weight: bold;
+                        padding-top: 10px;
+                        border-top: 1px solid #e5e7eb;
+                        white-space: nowrap;
+                      "
+                    >
+                      {{ crossover.remaining_label }}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td
+                      style="
+                        color: #555555;
+                        font-size: 14px;
+                        line-height: 1.4;
+                        padding-top: 10px;
+                        padding-right: 12px;
+                      "
+                    >
+                      Ou: aporte mensal até a aposentadoria para chegar à meta
+                    </td>
+                    <td
+                      align="right"
+                      style="
+                        color: #222222;
+                        font-size: 15px;
+                        font-weight: bold;
+                        padding-top: 10px;
+                        white-space: nowrap;
+                      "
+                    >
+                      {{ crossover.monthly_contribution_label }}
+                    </td>
+                  </tr>
+                  {% endif %}
+                </table>
+              </td>
+            </tr>
+            {% endif %}
+
+            {% if next_commitment %}
+            {% if next_commitment.is_recurring %}
+              {% set badge_bg = "#fee2e2" %}
+              {% set badge_color = "#b91c1c" %}
+            {% else %}
+              {% set badge_bg = "#d1fae5" %}
+              {% set badge_color = "#047857" %}
+            {% endif %}
+            <!-- Next commitment -->
+            <tr>
+              <td
+                style="
+                  padding-top: 24px;
+                  padding-bottom: 8px;
+                  color: #333333;
+                  font-size: 16px;
+                  font-weight: bold;
+                "
+              >
+                📅 Próximo compromisso
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <table
+                  width="100%"
+                  cellpadding="0"
+                  cellspacing="0"
+                  style="
+                    background-color: #f8fafc;
+                    border: 1px solid #e5e7eb;
+                    border-radius: 8px;
+                    padding: 16px;
+                  "
+                >
+                  <tr>
+                    <td width="110" valign="top" style="padding-right: 12px">
+                      <div
+                        style="color: #222222; font-size: 15px; font-weight: bold"
+                      >
+                        {{ next_commitment.date_label }}
+                      </div>
+                      <div style="color: #888888; font-size: 12px; padding-top: 2px">
+                        {{ next_commitment.relative_label }}
+                      </div>
+                    </td>
+                    <td valign="top">
+                      <div style="color: #222222; font-size: 15px">
+                        {{ next_commitment.description }}
+                      </div>
+                      <div style="padding-top: 4px; font-size: 12px">
+                        <span
+                          style="
+                            background-color: {{ badge_bg }};
+                            color: {{ badge_color }};
+                            border-radius: 10px;
+                            padding: 2px 8px;
+                          "
+                        >
+                          {{ next_commitment.type_label }}
+                        </span>
+                        {% if next_commitment.detail %}
+                        <span style="color: #888888; padding-left: 4px">
+                          {{ next_commitment.detail }}
+                        </span>
+                        {% endif %}
+                      </div>
+                    </td>
+                    <td
+                      align="right"
+                      valign="top"
+                      style="
+                        color: #222222;
+                        font-size: 16px;
+                        font-weight: bold;
+                        white-space: nowrap;
+                      "
+                    >
+                      {{ next_commitment.value_label }}
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            {% endif %}
+
             <!-- Spacer -->
             <tr>
               <td style="height: 20px"></td>

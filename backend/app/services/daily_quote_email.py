@@ -7,9 +7,11 @@ from database import SessionLocal
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from models.user import User
 from services.credit_card_cycle_summary import build_credit_card_email_context
+from services.crossover_point_summary import build_crossover_email_context
 from services.daily_quote_lock import try_acquire_daily_email_lock
 from services.patrimony_snapshot_service import build_patrimony_email_context
 from services.quote_of_the_day import get_quote_of_the_day_for_user
+from services.upcoming_commitment_summary import build_next_commitment_email_context
 from services.user_preferences_service import get_user_preferences
 from sqlalchemy.orm import Session
 
@@ -36,6 +38,50 @@ TEMPLATE_ENV = Environment(
 
 PREFERENCE_CATEGORY = "quotes"
 DEFAULT_QUOTE_TIME = time(8, 0)
+EMAIL_TEMPLATE = "emails/daily_quote.html"
+EMAIL_SUBJECT = "📜 Daily Digest"
+
+
+class DailyDigestUnavailable(Exception):
+    """O usuário ainda não tem quote cadastrada para montar o digest."""
+
+
+# ============================================================
+# 🧩 Montagem do email
+# ============================================================
+
+
+def render_daily_digest(db: Session, user: User, now: datetime, template=None):
+    """HTML do Daily Digest do usuário, ou ``None`` sem quote cadastrada."""
+    quote = get_quote_of_the_day_for_user(db, user.id)
+    if not quote:
+        return None
+
+    template = template or TEMPLATE_ENV.get_template(EMAIL_TEMPLATE)
+    return template.render(
+        text=quote.text,
+        author=quote.author,
+        username=user.username,
+        **build_patrimony_email_context(db, user.id, now),
+        **build_credit_card_email_context(db, user.id, now.date()),
+        **build_crossover_email_context(db, user.id),
+        **build_next_commitment_email_context(db, user.id, now.date()),
+    )
+
+
+def send_daily_digest_now(db: Session, user: User) -> None:
+    """Envio manual (tela de Preferências): ignora horário, opt-out e o
+    lock diário, sem impedir o envio automático do dia."""
+    html = render_daily_digest(db, user, datetime.now())
+    if html is None:
+        raise DailyDigestUnavailable()
+
+    send_html_email(to=user.email, subject=EMAIL_SUBJECT, html=html)
+    logger.info(
+        "daily_quote_manual_email_sent",
+        extra={"user_id": user.id, "email": user.email},
+    )
+
 
 # ============================================================
 # 📧 Job principal
@@ -70,7 +116,7 @@ def send_daily_quote_emails():
             extra={"eligible_users": len(users)},
         )
 
-        template = TEMPLATE_ENV.get_template("emails/daily_quote.html")
+        template = TEMPLATE_ENV.get_template(EMAIL_TEMPLATE)
 
         for user in users:
             processed_users += 1
@@ -165,9 +211,9 @@ def _process_user(
         )
         return False
 
-    # 📜 Quote do dia
-    quote = get_quote_of_the_day_for_user(db, user.id)
-    if not quote:
+    # 📜 Quote do dia + seções
+    html = render_daily_digest(db, user, now, template)
+    if html is None:
         logger.warning(
             "daily_quote_missing_quote",
             extra={"user_id": user.id, "email": user.email},
@@ -175,18 +221,10 @@ def _process_user(
         db.rollback()
         return False
 
-    html = template.render(
-        text=quote.text,
-        author=quote.author,
-        username=user.username,
-        **build_patrimony_email_context(db, user.id, now),
-        **build_credit_card_email_context(db, user.id, now.date()),
-    )
-
     # 📨 Envio
     send_html_email(
         to=user.email,
-        subject="📜 Daily Digest",
+        subject=EMAIL_SUBJECT,
         html=html,
     )
 

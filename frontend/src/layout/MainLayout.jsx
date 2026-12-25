@@ -2,11 +2,49 @@ import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { confirm, notify } from "../core/toast";
 import { useAuth } from "../contexts/useAuth";
+import {
+  BookOpen,
+  CalendarCheck,
+  House,
+  LogOut,
+  PanelLeft,
+  Quote,
+  Settings,
+  Trophy,
+  Users,
+  Wallet,
+} from "lucide-react";
+
+const SIDEBAR_COLLAPSED_KEY = "mylife_sidebar_collapsed";
+
+const navItems = [
+  { to: "/home", label: "Home", icon: House },
+  { to: "/quotes", label: "Quotes", icon: Quote },
+  { to: "/day-management", label: "Gestão do Dia", icon: CalendarCheck },
+  { to: "/finances", label: "Finanças", icon: Wallet },
+  { to: "/reading-list", label: "Leituras", icon: BookOpen },
+  { to: "/dreams", label: "Metas e Conquistas", icon: Trophy },
+  { to: "/preferences", label: "Preferências", icon: Settings },
+  { to: "/users", label: "Users", icon: Users, adminOnly: true },
+];
 
 export default function MainLayout() {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(
+    () => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true",
+  );
+
+  function toggleCollapsed() {
+    setCollapsed((prev) => {
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(!prev));
+      return !prev;
+    });
+  }
+
+  // Collapsing only applies on desktop; the mobile drawer always shows labels.
+  const hideWhenCollapsed = collapsed ? "md:hidden" : "";
 
   function handleLogout() {
     confirm({
@@ -24,9 +62,13 @@ export default function MainLayout() {
   }
 
   const navClass = ({ isActive }) =>
-    isActive
-      ? "rounded-lg bg-white/10 px-3 py-2 text-blue-300 font-semibold"
-      : "rounded-lg px-3 py-2 hover:bg-white/5 hover:text-blue-300";
+    `flex items-center gap-3 rounded-lg px-3 py-2 ${
+      collapsed ? "md:justify-center md:px-0" : ""
+    } ${
+      isActive
+        ? "bg-white/10 text-blue-300 font-semibold"
+        : "hover:bg-white/5 hover:text-blue-300"
+    }`;
 
   function handleMobileNavClick() {
     setMobileMenuOpen(false);
@@ -55,18 +97,35 @@ export default function MainLayout() {
         className={`
           fixed inset-y-0 left-0 z-40 w-[17rem] max-w-[84vw]
           bg-[var(--panel-bg)] text-[var(--panel-text)] p-4 shadow-2xl
-          transition-transform duration-200 md:static md:z-auto md:w-64 md:max-w-none md:translate-x-0 md:shadow-none
+          transition-[transform,width] duration-200 md:sticky md:top-0 md:h-screen md:z-auto md:max-w-none md:translate-x-0 md:shadow-none md:overflow-y-auto
+          ${collapsed ? "md:w-16 md:px-2" : "md:w-64"}
           ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full"}
         `}
       >
-        <div className="mb-6 flex items-center justify-between md:block">
-          <NavLink
-            to="/home"
-            className="text-xl font-bold"
-            onClick={handleMobileNavClick}
-          >
-            MyLife
-          </NavLink>
+        <div
+          className={`mb-6 flex items-center justify-between gap-2 ${
+            collapsed ? "md:justify-center" : ""
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
+              aria-expanded={!collapsed}
+              title={collapsed ? "Expandir menu" : "Recolher menu"}
+              className="hidden rounded-lg p-2 hover:bg-white/10 md:inline-flex"
+            >
+              <PanelLeft size={20} />
+            </button>
+            <NavLink
+              to="/home"
+              className={`text-xl font-bold ${hideWhenCollapsed}`}
+              onClick={handleMobileNavClick}
+            >
+              MyLife
+            </NavLink>
+          </div>
 
           <button
             type="button"
@@ -78,83 +137,41 @@ export default function MainLayout() {
         </div>
 
         <nav className="flex flex-col gap-2">
-          <NavLink
-            to="/home"
-            className={navClass}
-            onClick={handleMobileNavClick}
-          >
-            Home
-          </NavLink>
-
-          <NavLink
-            to="/quotes"
-            className={navClass}
-            onClick={handleMobileNavClick}
-          >
-            Quotes
-          </NavLink>
-
-          <NavLink
-            to="/day-management"
-            className={navClass}
-            onClick={handleMobileNavClick}
-          >
-            Gestão do Dia
-          </NavLink>
-
-          <NavLink
-            to="/finances"
-            className={navClass}
-            onClick={handleMobileNavClick}
-          >
-            Finanças
-          </NavLink>
-
-          <NavLink
-            to="/reading-list"
-            className={navClass}
-            onClick={handleMobileNavClick}
-          >
-            Leituras
-          </NavLink>
-
-          <NavLink
-            to="/dreams"
-            className={navClass}
-            onClick={handleMobileNavClick}
-          >
-            Metas e Conquistas
-          </NavLink>
-
-          <NavLink
-            to="/preferences"
-            className={navClass}
-            onClick={handleMobileNavClick}
-          >
-            Preferências
-          </NavLink>
-
-          {user?.role === "admin" && (
-            <NavLink
-              to="/users"
-              className={navClass}
-              onClick={handleMobileNavClick}
-            >
-              Users
-            </NavLink>
-          )}
+          {navItems
+            .filter((item) => !item.adminOnly || user?.role === "admin")
+            .map(({ to, label, icon }) => {
+              const Icon = icon;
+              return (
+                <NavLink
+                  key={to}
+                  to={to}
+                  className={navClass}
+                  onClick={handleMobileNavClick}
+                  title={collapsed ? label : undefined}
+                  aria-label={label}
+                >
+                  <Icon size={20} className="shrink-0" />
+                  <span className={hideWhenCollapsed}>{label}</span>
+                </NavLink>
+              );
+            })}
         </nav>
 
         <div className="mt-6 border-t border-white/10 pt-4">
-          <div className="mb-4 rounded bg-[var(--panel-subtle-bg)] p-3 text-sm">
+          <div
+            className={`mb-4 rounded bg-[var(--panel-subtle-bg)] p-3 text-sm ${hideWhenCollapsed}`}
+          >
             Logado como: <span className="font-semibold">{user?.username}</span>
           </div>
 
           <button
             onClick={handleLogout}
-            className="w-full rounded bg-red-600 py-2 transition hover:bg-red-700"
+            title={collapsed ? "Sair" : undefined}
+            aria-label="Sair"
+            className="flex w-full items-center justify-center gap-2 rounded bg-red-600 py-2 transition hover:bg-red-700"
           >
-            Sair
+            <LogOut size={18} className={collapsed ? "" : "md:hidden"} />
+            <span className={hideWhenCollapsed}>Sair</span>
           </button>
         </div>
       </aside>

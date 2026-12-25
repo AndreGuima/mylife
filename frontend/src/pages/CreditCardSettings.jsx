@@ -522,7 +522,7 @@ export default function CreditCardSettings() {
                   ` · vencimento em ${formatDate(dashboard.due_date)}`}
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
                 <button
                   type="button"
                   onClick={() => setShowCycleExpenses((prev) => !prev)}
@@ -561,6 +561,14 @@ export default function CreditCardSettings() {
                       Total do ciclo: {formatCurrency(dashboard.total_planned)}
                     </p>
                   )}
+                </div>
+                <div className="themed-border border rounded-lg p-4">
+                  <p className="text-sm themed-muted">
+                    {isCurrentCycle ? "Gasto até hoje" : "Gasto no ciclo"}
+                  </p>
+                  <p className="text-2xl font-bold">
+                    {formatCurrency(actualToDate)}
+                  </p>
                 </div>
                 <div className="themed-border border rounded-lg p-4">
                   <p className="text-sm themed-muted">

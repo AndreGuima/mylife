@@ -9,6 +9,7 @@ export default function Preferences() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [sendingDigest, setSendingDigest] = useState(false);
 
   const [receiveDailyQuote, setReceiveDailyQuote] = useState(true);
   const [dailyQuoteTime, setDailyQuoteTime] = useState("08:00");
@@ -63,6 +64,18 @@ export default function Preferences() {
     }
   }
 
+  async function handleSendDigest() {
+    setSendingDigest(true);
+    try {
+      await preferencesService.sendDailyDigest();
+      notify.success("Daily Digest enviado para o seu email");
+    } catch (err) {
+      notify.error(getApiErrorMessage(err, "Erro ao enviar o Daily Digest"));
+    } finally {
+      setSendingDigest(false);
+    }
+  }
+
   if (loading) return <p>Carregando preferências...</p>;
 
   return (
@@ -114,6 +127,22 @@ export default function Preferences() {
           {saving ? "Salvando..." : "Salvar"}
         </button>
       </form>
+
+      <section className="mt-10 pt-6 border-t border-gray-500/30">
+        <h2 className="text-xl font-semibold mb-1">Daily Digest</h2>
+        <p className="text-sm opacity-75 mb-4">
+          Receba agora um email com os dados atualizados, mesmo que o envio
+          automático de hoje já tenha acontecido.
+        </p>
+        <button
+          type="button"
+          onClick={handleSendDigest}
+          disabled={sendingDigest}
+          className="border border-blue-600 text-blue-500 px-4 py-2 rounded hover:bg-blue-600 hover:text-white disabled:opacity-50"
+        >
+          {sendingDigest ? "Enviando..." : "Enviar email agora"}
+        </button>
+      </section>
     </div>
   );
 }

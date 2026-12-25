@@ -10,6 +10,11 @@ const preferencesService = {
       preferences,
     });
   },
+
+  // Envia agora um Daily Digest atualizado, mesmo que o do dia já tenha saído.
+  async sendDailyDigest() {
+    return api.post("/preferences/daily-digest/send");
+  },
 };
 
 export default preferencesService;

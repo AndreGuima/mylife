@@ -11,9 +11,13 @@ import investmentsService from "../services/investmentsService";
 import investmentTypesService from "../services/investmentTypesService";
 import { buildInvestmentTypeAccounts } from "../utils/investmentPatrimony";
 import investmentContributionsService from "../services/investmentContributionsService";
+import preferencesService from "../services/preferencesService";
 import { contributionTotalsForMonth } from "../utils/investmentContributions";
 
 const STORAGE_KEY = "mylife.crossoverPoint.inputs";
+// Entradas também ficam no servidor para o Daily Digest calcular o ponto.
+const PREFERENCE_CATEGORY = "crossover_point";
+const SERVER_SAVE_DELAY_MS = 800;
 
 const DEFAULT_INPUTS = {
   currentAge: 34,
@@ -69,21 +73,28 @@ const FIELDS = [
   },
 ];
 
-function loadInputs() {
+function normalizeInputs(saved) {
+  if (!saved) return DEFAULT_INPUTS;
+  // O aporte agora vem do Calendário de Aportes, não é mais digitado.
+  // eslint-disable-next-line no-unused-vars
+  const { plannedContribution, ...rest } = saved;
+  // Versão anterior salvava só o id numérico da conta bancária.
+  const selectedAccountIds = (rest.selectedAccountIds || []).map((id) =>
+    typeof id === "number" ? `bank-${id}` : id,
+  );
+  return { ...DEFAULT_INPUTS, ...rest, selectedAccountIds };
+}
+
+function readSavedInputs() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-    if (!saved) return DEFAULT_INPUTS;
-    // O aporte agora vem do Calendário de Aportes, não é mais digitado.
-    // eslint-disable-next-line no-unused-vars
-    const { plannedContribution, ...rest } = saved;
-    // Versão anterior salvava só o id numérico da conta bancária.
-    const selectedAccountIds = (rest.selectedAccountIds || []).map((id) =>
-      typeof id === "number" ? `bank-${id}` : id,
-    );
-    return { ...DEFAULT_INPUTS, ...rest, selectedAccountIds };
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
   } catch {
-    return DEFAULT_INPUTS;
+    return null;
   }
+}
+
+function loadInputs() {
+  return normalizeInputs(readSavedInputs());
 }
 
 function formatCurrency(value) {
@@ -346,6 +357,9 @@ function ProjectionChart({ rows, showContributions }) {
 
 export default function CrossoverPoint() {
   const [inputs, setInputs] = useState(loadInputs);
+  // Sem nada no navegador, busca as entradas salvas no servidor antes de
+  // começar a sobrescrevê-las com os valores padrão.
+  const [hydrated, setHydrated] = useState(() => readSavedInputs() !== null);
   const [calendar, setCalendar] = useState({ status: "loading", items: [] });
   const [bankAccounts, setBankAccounts] = useState({
     status: "loading",
@@ -358,8 +372,33 @@ export default function CrossoverPoint() {
   const monthKey = currentMonthKey();
 
   useEffect(() => {
+    if (hydrated) return;
+    let active = true;
+    preferencesService
+      .get(PREFERENCE_CATEGORY)
+      .then((data) => {
+        const saved = data?.preferences;
+        if (active && saved && Object.keys(saved).length > 0) {
+          setInputs(normalizeInputs(saved));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setHydrated(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(inputs));
-  }, [inputs]);
+    const timer = setTimeout(() => {
+      preferencesService.update(PREFERENCE_CATEGORY, inputs).catch(() => {});
+    }, SERVER_SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [inputs, hydrated]);
 
   useEffect(() => {
     investmentContributionsService

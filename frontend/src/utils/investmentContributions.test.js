@@ -102,6 +102,26 @@ test("groupPlannedByMonth groups planned items with monthly totals", () => {
   );
 });
 
+test("groupPlannedByMonth keeps reallocations out of new money", () => {
+  const [group] = groupPlannedByMonth([
+    {
+      status: "planned",
+      planned_date: "2027-01-04",
+      planned_value: 5500,
+      is_reallocation: true,
+    },
+    {
+      status: "planned",
+      planned_date: "2027-01-15",
+      planned_value: "1200.00",
+      is_reallocation: false,
+    },
+    { status: "planned", planned_date: "2027-01-16", planned_value: 300 },
+  ]);
+  assert.equal(group.total, 7000);
+  assert.equal(group.newMoney, 1500);
+});
+
 test("realizedByYear sums realized values by realization year", () => {
   assert.deepEqual(realizedByYear(items), [
     { year: "2026", total: 300, count: 1 },

@@ -68,10 +68,12 @@ export function groupPlannedByMonth(items) {
     .forEach((item) => {
       const key = item.planned_date.slice(0, 7);
       if (!groups.has(key))
-        groups.set(key, { month: key, items: [], total: 0 });
+        groups.set(key, { month: key, items: [], total: 0, newMoney: 0 });
       const group = groups.get(key);
       group.items.push(item);
-      group.total += toNumber(item.planned_value);
+      const value = toNumber(item.planned_value);
+      group.total += value;
+      if (!item.is_reallocation) group.newMoney += value;
     });
   return [...groups.values()];
 }

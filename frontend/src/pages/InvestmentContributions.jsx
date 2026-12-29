@@ -591,8 +591,11 @@ export default function InvestmentContributions() {
               <div key={group.month}>
                 <div className="flex items-baseline justify-between border-b themed-border pb-1 mb-2">
                   <h3 className="font-semibold">{formatMonth(group.month)}</h3>
-                  <span className="text-sm themed-muted">
-                    {formatCurrency(group.total)}
+                  <span className="text-sm themed-muted text-right">
+                    {formatCurrency(group.total)} · Dinheiro novo:{" "}
+                    <span className="font-semibold">
+                      {formatCurrency(group.newMoney)}
+                    </span>
                   </span>
                 </div>
                 <ul className="space-y-2">

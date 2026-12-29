@@ -31,6 +31,9 @@ const DEFAULT_INPUTS = {
   // "accounts": soma as contas marcadas; "manual": usa o valor digitado.
   investedSource: "accounts",
   selectedAccountIds: [],
+  // "calendar": aporte agendado no mês; "manual": usa o valor simulado.
+  contributionSource: "calendar",
+  manualContribution: "",
 };
 
 const FIELDS = [
@@ -75,7 +78,7 @@ const FIELDS = [
 
 function normalizeInputs(saved) {
   if (!saved) return DEFAULT_INPUTS;
-  // O aporte agora vem do Calendário de Aportes, não é mais digitado.
+  // Campo de uma versão antiga; o valor simulado fica em manualContribution.
   // eslint-disable-next-line no-unused-vars
   const { plannedContribution, ...rest } = saved;
   // Versão anterior salvava só o id numérico da conta bancária.
@@ -474,7 +477,10 @@ export default function CrossoverPoint() {
     () => contributionTotalsForMonth(calendar.items, monthKey),
     [calendar.items, monthKey],
   );
-  const monthContribution = monthTotals.newMoney;
+  const useCalendar = inputs.contributionSource !== "manual";
+  const monthContribution = useCalendar
+    ? monthTotals.newMoney
+    : Math.max(Number(inputs.manualContribution) || 0, 0);
   const calcInputs = useMemo(
     () => ({
       ...inputs,
@@ -506,6 +512,20 @@ export default function CrossoverPoint() {
 
   function setInvestedSource(source) {
     setInputs((prev) => ({ ...prev, investedSource: source }));
+  }
+
+  function setContributionSource(source) {
+    setInputs((prev) => ({
+      ...prev,
+      contributionSource: source,
+      // Na primeira simulação, parte do valor agendado no calendário.
+      manualContribution:
+        source === "manual" &&
+        prev.manualContribution === "" &&
+        monthTotals.newMoney > 0
+          ? monthTotals.newMoney
+          : prev.manualContribution,
+    }));
   }
 
   function toggleAccount(accountId) {
@@ -715,31 +735,86 @@ export default function CrossoverPoint() {
             </div>
           </section>
 
-          <Link
-            to="/finances/investments/contributions"
-            className="themed-card themed-border border rounded-xl p-5 flex items-center justify-between gap-3 hover:opacity-90 transition"
-          >
-            <span>
-              <span className="block font-semibold">
-                Aporte do mês (Calendário de Aportes)
-              </span>
-              <span className="block text-sm themed-muted">
+          <section className="themed-card themed-border border rounded-xl p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">
+                {useCalendar
+                  ? "Aporte do mês (Calendário de Aportes)"
+                  : "Aporte mensal (simulação)"}
+              </h2>
+              <div className="flex text-xs rounded border themed-border overflow-hidden">
+                {[
+                  ["calendar", "Usar calendário"],
+                  ["manual", "Informar valor"],
+                ].map(([source, label]) => {
+                  const active = (source === "calendar") === useCalendar;
+                  return (
+                    <button
+                      key={source}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setContributionSource(source)}
+                      className={`px-2 py-1 ${
+                        active
+                          ? "bg-blue-600 text-white"
+                          : "themed-muted hover:opacity-80"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {useCalendar ? (
+              <p className="text-sm themed-muted">
                 {calendar.status === "loading"
                   ? "Carregando a agenda..."
                   : calendar.status === "error"
                     ? "Não foi possível carregar a agenda de aportes."
                     : hasContribution
                       ? `${formatCurrency(monthContribution)} de dinheiro novo agendados para ${monthLabel}, usados para simular a data.`
-                      : `Nenhum aporte de dinheiro novo agendado para ${monthLabel}. Agende no calendário para simular a data.`}
+                      : `Nenhum aporte de dinheiro novo agendado para ${monthLabel}. Agende no calendário ou informe um valor para simular a data.`}
                 {calendar.status === "ready" &&
                   monthTotals.reallocation > 0 &&
                   ` Remanejamentos (${formatCurrency(monthTotals.reallocation)}) ficam de fora: esse dinheiro já está no seu patrimônio.`}
-              </span>
-            </span>
-            <span className="themed-link font-medium whitespace-nowrap">
-              Abrir →
-            </span>
-          </Link>
+              </p>
+            ) : (
+              <>
+                <div className="flex items-center gap-2">
+                  <span className="themed-muted text-sm">R$</span>
+                  <input
+                    id="manualContribution"
+                    type="number"
+                    min={0}
+                    step={100}
+                    aria-label="Valor do aporte mensal para simulação"
+                    value={inputs.manualContribution}
+                    onChange={(e) =>
+                      handleChange("manualContribution", e.target.value)
+                    }
+                    className="w-full border themed-border rounded px-3 py-2"
+                  />
+                  <span className="themed-muted text-sm whitespace-nowrap">
+                    por mês
+                  </span>
+                </div>
+                <p className="text-sm themed-muted">
+                  Valor só para simulação: não altera o Calendário de Aportes.
+                  {calendar.status === "ready" &&
+                    ` Agendado para ${monthLabel}: ${formatCurrency(monthTotals.newMoney)}.`}
+                </p>
+              </>
+            )}
+
+            <Link
+              to="/finances/investments/contributions"
+              className="themed-link inline-block text-sm font-medium"
+            >
+              Abrir calendário →
+            </Link>
+          </section>
         </div>
 
         <section className="themed-card themed-border border rounded-xl p-5 h-fit">
@@ -812,7 +887,7 @@ export default function CrossoverPoint() {
                 <>
                   <ResultRow
                     highlight={scenario?.reachedBeforeRetirement}
-                    label="Com o aporte do mês, você chega ao ponto de virada em"
+                    label={`Com o aporte ${useCalendar ? "do mês" : "simulado"}, você chega ao ponto de virada em`}
                     value={
                       scenario?.crossoverMonth == null
                         ? "Não chega"
@@ -879,9 +954,11 @@ export default function CrossoverPoint() {
           <p className="themed-muted text-sm mb-4">
             A linha verde mostra quanto você precisaria ter em cada idade para
             estar no ponto de virada; a azul, seu patrimônio atual crescendo sem
-            novos aportes; a roxa tracejada, o patrimônio com o aporte do mês
-            agendado no Calendário de Aportes. Quando uma delas passa da verde,
-            você virou o jogo.
+            novos aportes; a roxa tracejada, o patrimônio com o aporte{" "}
+            {useCalendar
+              ? "do mês agendado no Calendário de Aportes"
+              : "mensal que você informou para simular"}
+            . Quando uma delas passa da verde, você virou o jogo.
           </p>
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm mb-2">
             <span className="flex items-center gap-2">

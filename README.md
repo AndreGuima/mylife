@@ -33,7 +33,7 @@ Isso reconstrói as imagens e inicia os containers:
 
 ## Reiniciar após mudanças no código
 
-### Rebuild Full
+### Rebuild completo
 
 ```bash
 cd /home/andre/repo/mylife

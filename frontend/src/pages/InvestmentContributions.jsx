@@ -285,7 +285,6 @@ export default function InvestmentContributions() {
   }
 
   async function handleRemove(item) {
-    if (!window.confirm(`Remover o aporte "${item.description}"?`)) return;
     setBusyId(item.id);
     try {
       await investmentContributionsService.remove(item.id);
